@@ -1178,10 +1178,14 @@ export default class PokemonHerd extends View {
     this.sprites = {}; // dex number -> meta | "loading" | { error }
     this.hover = null;
     this.magick = null; // null: not checked yet
-    cx.spawn(async (cx) => {
-      this.magick = !!(await imageMagick());
+    // Asked again each minute while it says no: one check that failed for a moment (herdr-core not up
+    // yet at start, a slow machine) said "Install ImageMagick" for good though it was there.
+    const checkMagick = () => cx.spawn(async (cx) => {
+      this.magick = !!(await imageMagick().catch(() => false));
       cx.notify();
     });
+    checkMagick();
+    cx.timer.every(60000, () => { if (this.magick === false) checkMagick(); });
     this.errSeen = new Map(); // error message -> when it was last logged
     sidebarModHere().then((v) => { this.sidebarMod = v; });
     // The timer must never see a throw: one would stop every Pokémon for good.
