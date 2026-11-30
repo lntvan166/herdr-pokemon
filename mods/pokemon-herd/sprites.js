@@ -40,13 +40,24 @@ const REACT_ANIMS = [...new Set([...Object.values(REACTIONS).flat(), ...FIDGETS]
 const pad = (id) => String(id).padStart(4, "0");
 
 // ImageMagick 7 is `magick`; 6 is `convert` + `identify`. Null when neither runs.
+// By name, then where Homebrew, MacPorts and Linux put it: Herdr opened from the Dock or Finder
+// gets macOS's bare PATH (/usr/bin:/bin:/usr/sbin:/sbin), so a `brew install imagemagick` one
+// was never found and the strip said "Install ImageMagick" for good.
+export const MAGICK_DIRS = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin", "/home/linuxbrew/.linuxbrew/bin"];
+const where = (name) => [name, ...MAGICK_DIRS.map((d) => `${d}/${name}`)];
 let tools = null;
 export async function imageMagick() {
   if (tools) return tools;
   const ok = async (cmd, args) => (await exec(cmd, args).catch(() => null))?.code === 0;
-  if (await ok("magick", ["-version"])) tools = { convert: ["magick"], identify: ["magick", "identify"], mogrify: ["magick", "mogrify"] };
-  else if (await ok("convert", ["-version"])) tools = { convert: ["convert"], identify: ["identify"], mogrify: ["mogrify"] };
-  else tools = false;
+  const first = async (name) => { for (const c of where(name)) if (await ok(c, ["-version"])) return c; return null; };
+  const magick = await first("magick");
+  if (magick) tools = { convert: [magick], identify: [magick, "identify"], mogrify: [magick, "mogrify"] };
+  else {
+    const convert = await first("convert");
+    // identify and mogrify sit by convert.
+    const by = (name) => (convert.includes("/") ? convert.replace(/convert$/, name) : name);
+    tools = convert ? { convert: [convert], identify: [by("identify")], mogrify: [by("mogrify")] } : false;
+  }
   return tools;
 }
 

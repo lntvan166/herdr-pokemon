@@ -768,6 +768,11 @@ const healthBar = (x, top, hp, lost = null) => div().absolute().left(x - 18).top
 // Updating by hand, for when Update now can't (an older copy's updater is broken, a write was
 // refused): what to ask an agent, and the same as one command for this system's shell, into this
 // copy's own folder. Shown in Settings → Updates (fields to select and copy).
+// The command that installs ImageMagick here (it is found within a minute, no restart).
+const magickHint = () => {
+  const p = (() => { try { return herdrWindow().platform; } catch { return ""; } })();
+  return p === "macos" ? "brew install imagemagick" : p === "windows" ? "winget install ImageMagick.ImageMagick" : "sudo apt install imagemagick";
+};
 const manualUpdate = () => {
   const dir = `${appHome()}/mods/${MOD}`;
   const tgz = `https://codeload.github.com/${REPO}/tar.gz/refs/heads/main`;
@@ -5313,7 +5318,7 @@ export default class PokemonHerd extends View {
     if (this.magick === false) {
       root.child(
         div().absolute().top(8).right(12).text_size(11).text_color(t.muted)
-          .child("Install ImageMagick (magick) to see the Pokémon"),
+          .child(`Install ImageMagick to see the Pokémon: ${magickHint()}`),
       );
     }
 

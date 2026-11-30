@@ -21,5 +21,7 @@ export const closeOverlay = (id) => { log.closed.push(id); return null; };
 export const nextCommand = () => new Promise(() => {});
 export const readTextFile = async () => null;
 export const appHome = () => process.env.POKEMON_TEST_HOME ?? "/nonexistent-pokemon-test-home";
-export const exec = async () => ({ code: 1, stdout: "", stderr: "test" });
+let EXEC = async () => ({ code: 1, stdout: "", stderr: "test" });
+export const __setExec = (f) => { EXEC = f; };
+export const exec = (...a) => EXEC(...a);
 export const window = () => ({ platform: "linux" });
