@@ -111,7 +111,10 @@ const EDGE = 28; // how close to the strip's edges a Pokémon walks (its tag has
 // A friend's battle on the strip (lanShow): each team's places either side of the middle (the
 // first nearest), the band kept clear for it, how fast they walk, the pause between beats, and
 // how long the sprites are waited on before it starts anyway.
-const LAN_HOME = 150, LAN_APART = 50, LAN_BAND = LAN_HOME + 2 * LAN_APART + 30, LAN_SPEED = 105, LAN_PAUSE_MS = 700, LAN_LOAD_MS = 10000;
+const LAN_HOME = 150, LAN_APART = 50, LAN_BAND = LAN_HOME + 2 * LAN_APART + 30, LAN_PAUSE_MS = 700, LAN_LOAD_MS = 10000;
+// A friend's battle keeps time with the friend's screen: each walk takes as long whatever the
+// strip's width (in and off, up to meet, back), each step from when the one before was due to end.
+const LAN_IN_MS = 3500, LAN_MEET_MS = 1400, LAN_BACK_MS = 1400;
 const LABEL_H = 18; // name tag under the feet
 const TAG_LINES = 2; // lines kept under each row for names: fixed, so the ground lines never move
 const FEET = 24; // ground line, px above the strip's bottom
@@ -1834,10 +1837,11 @@ export default class PokemonHerd extends View {
     }
     const mine = (k) => k.startsWith("lan:me:");
     const home = (k) => clamp(mid + (mine(k) ? -1 : 1) * (LAN_HOME + Number(k.split(":")[2]) * LAN_APART), EDGE, hi);
-    const walk = (k, to) => {
+    // From `at` (when it was due: a tick late, it catches up), for `dur`.
+    const walk = (k, to, at, dur) => {
       const m = this.mons[k];
       if (Math.abs(to - m.x) < 1) return;
-      Object.assign(m, { from: m.x, target: to, dir: to > m.x ? "r" : "l", start: now, dur: (Math.abs(to - m.x) / LAN_SPEED) * 1000, moving: true });
+      Object.assign(m, { from: m.x, target: to, dir: to > m.x ? "r" : "l", start: at, dur, moving: true });
     };
     const still = () => addrs.every((k) => !this.mons[k].moving);
     let changed = false;
@@ -1864,39 +1868,43 @@ export default class PokemonHerd extends View {
           if (raid !== !!this.lanRaidHeld) { this.lanRaidHeld = raid; changed = true; } // ("Waiting for the raid…" on the strip meanwhile)
           const busy = !!this.visitor || raid || Object.entries(this.mons).some(([k, m]) => !k.startsWith("lan:") && m.battleUntil > now);
           // (At the time both agreed on: the friend's screen starts it then too.)
-          if (this.leader && ready && !busy && !(now < room.startAt)) setShared(LAN_KEY, { ...room, phase: "playing", playAt: now });
+          if (this.leader && ready && !busy && !(now < room.startAt)) setShared(LAN_KEY, { ...room, phase: "playing", playAt: now - room.startAt < 5000 ? room.startAt : now }); // (on time: from the agreed moment, as the friend's)
           if (now < room.startAt) changed = true; // (its countdown)
           return changed;
         }
         this.lanRaidHeld = false;
         if (!ready) return false;
+        const t0 = Number.isFinite(room.playAt) && room.playAt <= now ? room.playAt : now; // (the agreed start: a late tick catches up)
         for (const k of addrs) {
           const x = mine(k) ? -OFF : this.width + OFF;
           // Drawn as it fights from the first (its Mega too): no Mega Evolving on the way.
           this.mons[k] = { x, from: x, target: x, dir: mine(k) ? "r" : "l", moving: false, start: now, dur: 1, pauseUntil: Infinity, mood: "idle", status: "idle", react: null, awakeUntil: Infinity, row: 0, mega: megaShown(s.picks[k], "idle") };
-          walk(k, home(k));
+          walk(k, home(k), t0, LAN_IN_MS);
           live.add(k);
         }
         s.step = "in";
+        s.end = t0 + LAN_IN_MS;
         return true;
       }
-      case "in": if (still()) { s.step = "walk"; s.next = now + LAN_PAUSE_MS; } break;
+      case "in": if (now >= s.end) { s.step = "walk"; s.next = s.end + LAN_PAUSE_MS; } break;
       // The two meet in the middle, as far apart as their moves need; the one that won the meeting
       // before stays where it stands, and the new one walks up to it.
       case "walk": if (now >= s.next) {
         const gap = fightGap(this.drawnWidth(s.picks[me], "idle"), this.drawnWidth(s.picks[them], "idle"));
-        if (stays === "me") walk(them, clamp(this.mons[me].x + gap, EDGE, hi));
-        else if (stays === "them") walk(me, clamp(this.mons[them].x - gap, EDGE, hi));
-        else { walk(me, mid - gap / 2); walk(them, mid + gap / 2); }
+        if (stays === "me") walk(them, clamp(this.mons[me].x + gap, EDGE, hi), s.next, LAN_MEET_MS);
+        else if (stays === "them") walk(me, clamp(this.mons[them].x - gap, EDGE, hi), s.next, LAN_MEET_MS);
+        else { walk(me, mid - gap / 2, s.next, LAN_MEET_MS); walk(them, mid + gap / 2, s.next, LAN_MEET_MS); }
+        s.end = s.next + LAN_MEET_MS;
         s.step = "meet";
         changed = true;
       } break;
       // The host's is side a (both screens play the same turns); the one staying with the health it had left.
-      case "meet": if (still()) {
+      case "meet": if (now >= s.end) {
         const [a, b] = s.play.host ? [me, them] : [them, me];
         const [fa, fb] = s.play.host ? [s.play.mine[mi], s.play.theirs[ti]] : [s.play.theirs[ti], s.play.mine[mi]];
         for (const k of [a, b]) delete this.mons[k].sparWin; // ("won!" this meeting's only)
-        duelOn(this.mons[a], this.mons[b], s.picks[a], s.picks[b], fa.side.key, fb.side.key, meeting.result, "idle", "idle", { a: hpIn(s.play.host ? "me" : "them"), b: hpIn(s.play.host ? "them" : "me") });
+        for (const k of [a, b]) Object.assign(this.mons[k], { x: this.mons[k].target, moving: false }); // (where it was due to be by now)
+        duelOn(this.mons[a], this.mons[b], s.picks[a], s.picks[b], fa.side.key, fb.side.key, meeting.result, "idle", "idle", { a: hpIn(s.play.host ? "me" : "them"), b: hpIn(s.play.host ? "them" : "me") }, s.end);
         s.next = Math.max(this.mons[a].react.until, this.mons[b].react.until) + LAN_PAUSE_MS;
         s.step = "fight";
         changed = true;
@@ -1906,17 +1914,18 @@ export default class PokemonHerd extends View {
         const r = meeting.result, w = r.winner === "a" ? (s.play.host ? me : them) : (s.play.host ? them : me);
         s.i++;
         const last = s.i >= s.play.match.meetings.length;
-        for (const k of [me, them]) if (last || k !== w || r.hp[r.winner] <= 0) walk(k, home(k));
+        for (const k of [me, them]) if (last || k !== w || r.hp[r.winner] <= 0) walk(k, home(k), s.next, LAN_BACK_MS);
+        s.end = s.next + LAN_BACK_MS;
         s.step = last ? "end" : "back";
         changed = true;
       } break;
-      case "back": if (still()) { s.step = "walk"; s.next = now + LAN_PAUSE_MS; } break;
-      case "end": if (still()) {
+      case "back": if (now >= s.end) { s.step = "walk"; s.next = s.end + LAN_PAUSE_MS; } break;
+      case "end": if (now >= s.end) {
         if (this.leader && room.phase === "playing") {
           this.lanFinish(room, s.play, now);
           changed = true;
         } else if (room.phase === "done") {
-          for (const k of addrs) walk(k, mine(k) ? -OFF : this.width + OFF);
+          for (const k of addrs) walk(k, mine(k) ? -OFF : this.width + OFF, now, LAN_IN_MS);
           s.step = "off";
           changed = true;
         }
@@ -4055,7 +4064,7 @@ export default class PokemonHerd extends View {
     // other), room between them for their moves by their sizes (fx.js fightGap). And how long it
     // waits on either Mega Evolving for it (it was fought under it), longer when its Mega sprites
     // aren't in yet (asked for now).
-    const squareUp = (m1, m2, p1, p2, st1, st2) => {
+    const squareUp = (m1, m2, p1, p2, st1, st2, t = now) => { // (`t`: when it starts; a friend's battle's, as both screens agreed)
       const spots = battleSpots(m1.x, m2.x, EDGE, hiFor(this.width), fightGap(this.drawnWidth(p1, st1), this.drawnWidth(p2, st2)));
       const BACK = 350;
       const back = Math.abs(spots.ax - m1.x) >= 4 || Math.abs(spots.bx - m2.x) >= 4;
@@ -4064,7 +4073,7 @@ export default class PokemonHerd extends View {
         clearWalk(m);
         m.from = m.x;
         m.target = to;
-        m.start = now;
+        m.start = t;
         m.dur = BACK;
         m.moving = true;
         m.backstep = true;
@@ -4083,8 +4092,8 @@ export default class PokemonHerd extends View {
     // friend's battle (lanShow) both. Each one's moves, health and the game's words over it; the
     // winner's "won!" (a spar adds the pair's record). `hp0` { a, b }: each one's health as it
     // comes in (a friend's battle: the one that stays carries on from what it had left). → { spots, wm }.
-    const duelOn = (m1, m2, p1, p2, k1, k2, result, st1 = "working", st2 = "working", hp0 = { a: 1, b: 1 }) => {
-      const { spots, at, wait } = squareUp(m1, m2, p1, p2, st1, st2);
+    const duelOn = (m1, m2, p1, p2, k1, k2, result, st1 = "working", st2 = "working", hp0 = { a: 1, b: 1 }, t = now) => {
+      const { spots, at, wait } = squareUp(m1, m2, p1, p2, st1, st2, t);
       const side = (p, st) => { const meta = this.spriteFor(p, st); return { has: hasOf(meta), msOf: msFor(meta), icon: TYPE_ICON[typeOf(p?.dex)] ?? "⭐" }; };
       for (const tn of result.turns) if (tn.move) { tn.move.blue = (tn.by === "a" ? k1 : k2) === "6mX"; if (tn.abil) { const pro = tn.abil.find((x) => PRO_KEY.test(x)); if (pro) tn.move.pro = sayName(pro); tn.move.abil = tn.abil.filter((x) => !PRO_KEY.test(x)).map(sayName).filter(Boolean); } } // (Protean: with its move's name, over it, not with its blow over the other) // Mega Charizard X's blue fire (a turn it lost has no move); the abilities on its hit
       // Their abilities as they meet (Intimidate…): over each one's head first, on their own,
@@ -4092,8 +4101,8 @@ export default class PokemonHerd extends View {
       const fellOn = (k) => (result.entryStages?.[k]?.length ? [stageWords(result.entryStages[k])] : []); // (Intimidate's "Atk↓" over the one it fell on)
       const entryNames = { a: [...result.entry.a.map(sayName).filter(Boolean), ...fellOn("a")], b: [...result.entry.b.map(sayName).filter(Boolean), ...fellOn("b")] };
       const entryMs = entryNames.a.length || entryNames.b.length ? ENTRY_MS : 0;
-      duel(m1, m2, side(p1, st1), side(p2, st2), now + wait + entryMs, result, at);
-      for (const m of [m1, m2]) m.awakeUntil = Math.max(m.awakeUntil ?? 0, (m.react?.until ?? now) + 5000); // awake through the spar (as with a wild one)
+      duel(m1, m2, side(p1, st1), side(p2, st2), t + wait + entryMs, result, at);
+      for (const m of [m1, m2]) m.awakeUntil = Math.max(m.awakeUntil ?? 0, (m.react?.until ?? t) + 5000); // awake through the spar (as with a wild one)
       for (const [m, mine, theirs] of [[m1, p1, p2], [m2, p2, p1]]) {
         const steps = m.react.seq.filter((st) => st.blow && st.move);
         for (const st of steps) {
@@ -4106,11 +4115,11 @@ export default class PokemonHerd extends View {
         // The game's words over it: "It's paralyzed!", "It flinched!", "Hurt by its burn!".
         m.sparNotes = m.react.seq.filter((st) => st.note).map((st) => ({ at: st.at, until: st.until, text: NOTE_TEXT[st.note[0]][st.note[1]], color: STATUS_COLOR[st.note[1]] ?? "#ffffff" }));
         const en = entryNames[m === m1 ? "a" : "b"];
-        if (en.length) m.sparNotes.push({ at: now + wait + 300, until: now + wait + 300 + ENTRY_MS, text: en.join(" · "), color: ABIL_COLOR });
+        if (en.length) m.sparNotes.push({ at: t + wait + 300, until: t + wait + 300 + ENTRY_MS, text: en.join(" · "), color: ABIL_COLOR });
       }
       const [wm, wp] = result.winner === "a" ? [m1, p1] : [m2, p2];
       const winStep = wm.react.seq.find((st) => st.result === "win");
-      wm.sparWin = { at: winStep?.at ?? now, text: `${wp ? nameFor(wp) : "It"} won!` };
+      wm.sparWin = { at: winStep?.at ?? t, text: `${wp ? nameFor(wp) : "It"} won!` };
       // Both Mega Evolve for it (those that can, Mega not Off), and a few seconds after.
       m1.battleUntil = m2.battleUntil = Math.max(m1.react.until, m2.react.until) + 3000;
       m1.pauseUntil = m1.react.until + rand(2000, 5000);

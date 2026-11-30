@@ -330,7 +330,7 @@ function lanStrip() {
 const drawn = (st) => { K.texts.length = 0; st.render(cx); return K.texts.join("\n"); };
 const ME = (i) => `lan:me:${i}`, THEM = (i) => `lan:them:${i}`;
 // Ticks on, a quarter second at a time, till `done` (each tick as the strip's timer does).
-function playOn(st, acx, clock, done, n = 4000) { for (let i = 0; i < n && !done(); i++) { clock.add(250); st.tick(acx); } }
+function playOn(st, acx, clock, done, n = 4000, ms = 250) { for (let i = 0; i < n && !done(); i++) { clock.add(ms); st.tick(acx); } }
 
 test("battle a friend on the strip: the room waits there, a friend joins, winner stays as spars, the result and the record once", async () => {
   const lan = await import("../mods/pokemon-herd/lan.js"), R = await import("../mods/pokemon-herd/lan-relay.js");
@@ -597,6 +597,37 @@ test("battle a friend on the strip: it starts at the time both agreed on, not be
     assert.ok(H.store.get(LAN).playAt >= startAt, "at its time");
     assert.ok(H.store.get(LAN).playAt < startAt + 1000);
   } finally { clock.restore(); lanStop(); }
+});
+
+// Both screens keep time: strips of other widths, ticking at other moments, start each meeting's
+// fight at the same moment (each walk as long, each step from when the one before was due).
+test("battle a friend on the strip: two widths, two tick rates, the same moments", async () => {
+  const lan = await import("../mods/pokemon-herd/lan.js");
+  const run = async (width, step, role) => {
+    seed();
+    const clock = lanClock();
+    try {
+      const t = Date.now(), team = await lanTeam([6, 37, 133]), opp = await lanTeam([9, 25, 448]);
+      const room = { role, code: "K7F2QX", name: "Ash", team: role === "host" ? team : opp, at: t, seed: 42, phase: "playing", playAt: t, startAt: t, matchedAt: t, opp: { name: "Mai", team: role === "host" ? opp : team } };
+      H.store.set(LAN, room);
+      const st = lanStrip(), acx = lanCx();
+      st.width = width; st.leader = true;
+      const at = [];
+      playOn(st, acx, clock, () => {
+        const s = st.lanShown;
+        if (s?.step === "fight" && at.length === s.i) {
+          const m = lan.lanPlay(room).match.meetings[s.i];
+          const k = role === "host" ? `lan:me:${m.h}` : `lan:them:${m.h}`; // (the host's, either screen)
+          at.push(st.mons[k].react.seq[0].at - t);
+        }
+        return H.store.get(LAN)?.phase === "done";
+      }, 4000, step);
+      return at;
+    } finally { clock.restore(); lanStop(); }
+  };
+  const a = await run(1200, 250, "host"), b = await run(1700, 330, "guest");
+  assert.ok(a.length >= 3, "its meetings");
+  assert.deepEqual(b, a, "each fight at the same moment on both");
 });
 
 test("battle a friend on the strip: Cancel closes the room (a cancel on the relay) and forgets it", async () => {
