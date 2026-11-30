@@ -3995,6 +3995,11 @@ export default class PokemonHerd extends View {
         // Whatever the season: it nods, sits, looks up, twirls… (whatever its sprite can do).
         m.pauseUntil = m.react.until + rand(3000, 8000);
         changed = true;
+      } else if (lanZone && lanZone.row === rowAt(a, i) && !inZone(m, lanZone.row, a.address) && !reacting && now >= m.pauseUntil) {
+        // A friend's battle on its row: it stays out of the way where it is, turned to watch.
+        const face = m.x < this.width / 2 ? "r" : "l";
+        if (m.dir !== face) { m.dir = face; changed = true; }
+        m.pauseUntil = now + 1000;
       } else if ((mood === "working" || mood === "idle") && !reacting && now >= m.pauseUntil && hi > lo) {
         let target = rand(lo, hi);
         if (!m.entering && Math.abs(target - m.x) < 60) target = m.x + (target >= m.x ? 60 : -60);
@@ -5514,7 +5519,9 @@ export default class PokemonHerd extends View {
     const herd = herdAgents();
     // A friend's battle on: its six drawn with the agents (lanShow), their picks their looks.
     const lanAg = this.lanAgents();
-    const list = lanAg.length ? [...herd, ...lanAg] : herd;
+    // Yours picked from the strip itself: drawn in the battle, not twice (back after it).
+    const away = lanAg.length ? new Set(shared(LAN_KEY)?.slots ?? []) : null;
+    const list = lanAg.length ? [...herd.filter((a) => !away.has(a.pane)), ...lanAg] : herd;
     const tabs = tabsById();
     const { ids: ids0 } = assignAll(herd);
     const ids1 = dev?.looks ? dev.looks(ids0) : ids0;
@@ -7174,7 +7181,7 @@ export default class PokemonHerd extends View {
         });
         if (team.includes(null)) return;
         setShared(LAN_NAME_KEY, name);
-        setShared(LAN_KEY, { role, code, name, team, at: Date.now(), ...(role === "host" ? { seed: Math.floor(Math.random() * 4294967296) } : {}), phase: role === "host" ? "open" : "joining" });
+        setShared(LAN_KEY, { role, code, name, team, slots: ps.map(([s]) => s) /* (this machine's only: never sent) */, at: Date.now(), ...(role === "host" ? { seed: Math.floor(Math.random() * 4294967296) } : {}), phase: role === "host" ? "open" : "joining" });
         this.lanNaming = false;
         this.lanError = null;
       };

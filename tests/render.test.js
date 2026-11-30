@@ -337,9 +337,11 @@ test("battle a friend on the strip: the room waits there, a friend joins, winner
   seed();
   const w = await lanWorld(), clock = lanClock();
   try {
-    H.store.set(LAN, { role: "host", code: "K7F2QX", name: "Ash", team: await lanTeam([6, 37, 133]), at: Date.now(), seed: 42, phase: "open" });
+    // (Its first, Charizard, is p0's own, on the strip with its agent: drawn once, in the battle.)
+    H.store.set(LAN, { role: "host", code: "K7F2QX", name: "Ash", team: await lanTeam([6, 37, 133]), slots: ["p0", "box-1-133", "box-3-448"], at: Date.now(), seed: 42, phase: "open" });
     const st = lanStrip(), acx = lanCx();
     st.tick(acx);
+    assert.match(drawn(st), /space0/, "p0's own on the strip before the battle");
     assert.match(drawn(st), /Opening room…/, "no code before the room is up");
     await settle(() => H.store.get(LAN).posted);
     const text = drawn(st);
@@ -357,17 +359,22 @@ test("battle a friend on the strip: the room waits there, a friend joins, winner
     assert.ok(play, "a match to play");
     // No wild one comes while it's on.
     st.visitAt = 0;
-    let six = false, visitor = false, done = false;
+    let six = false, visitor = false, done = false, strolled = false;
     const seen = [], carried = [], stood = [];
     playOn(st, acx, clock, () => {
       const r = H.store.get(LAN), s = st.lanShown;
       if (["matched", "playing"].includes(r?.phase) && st.visitor) visitor = true;
       if (!six && [0, 1, 2].every((i) => st.mons[ME(i)] && st.mons[THEM(i)])) {
         six = true;
-        assert.match(drawn(st), /Battling Mai…/);
+        const text = drawn(st);
+        assert.match(text, /Battling Mai…/);
+        assert.doesNotMatch(text, /space0/, "p0's own isn't drawn twice: it's in the battle");
+        assert.match(text, /space1/, "the others still are");
         for (let i = 0; i < 3; i++) assert.ok(st.mons[ME(i)].x < st.mons[THEM(i)].x, "yours on the left");
       }
       // Each meeting as it's fought: which two, who won it ("won!"), the health each came in with.
+      // The others keep out of the way: from the second meeting on, none of them strolls about.
+      if (s?.step === "fight" && s.i >= 1 && ["t1", "t2"].some((k) => st.mons[k]?.moving)) strolled = true;
       if (s?.step === "fight" && seen.length === s.i) {
         const m = play.match.meetings[s.i], [me, them] = [ME(m.h), THEM(m.g)];
         seen.push({ h: m.h, g: m.g, won: [!!st.mons[me].sparWin, !!st.mons[them].sparWin] });
@@ -379,6 +386,7 @@ test("battle a friend on the strip: the room waits there, a friend joins, winner
     });
     assert.ok(six, "all six on the strip");
     assert.equal(visitor, false, "no visitor meanwhile");
+    assert.equal(strolled, false, "the others stood out of the way, watching");
     assert.ok(done, `done (phase ${H.store.get(LAN)?.phase})`);
     // Every meeting lanMatch says (you the host, side a), each won by the one it says.
     assert.deepEqual(seen, play.match.meetings.map((m) => ({ h: m.h, g: m.g, won: [m.result.winner === "a", m.result.winner === "b"] })));
