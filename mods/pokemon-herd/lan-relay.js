@@ -3,7 +3,7 @@
 // is one message each way (host, then guest). A listener holds a WebSocket and, if it drops or never
 // opens, polls no faster than LAN_POLL_MS (the whole office shares one IP, a 429 means stop).
 // Everything outside is injected (fetch, connectWs, now, sleep) so the tests run on a fake relay.
-import { LAN_RELAY, LAN_ROOM_MS, LAN_POLL_MS, topicOf, encodeMsg, decodeMsg } from "./lan.js";
+import { LAN_RELAY, LAN_ROOM_MS, LAN_POLL_MS, LAN_STEP_MS, topicOf, encodeMsg, decodeMsg } from "./lan.js";
 
 export class RelayBusy extends Error { constructor() { super("The relay is busy, try again in a minute."); this.name = "RelayBusy"; } }
 export class RelayTimeout extends Error { constructor() { super("Nobody answered in time."); this.name = "RelayTimeout"; } }
@@ -15,6 +15,10 @@ export class VersionMismatch extends Error {
 }
 
 const SLICE_MS = 500; // a blocked read is raced against this, so an abort or the deadline is noticed
+const WS_OPEN_MS = 5000; // a socket that hasn't opened, or said nothing ntfy would, by then: the poll instead
+// ntfy sends a keepalive about every 45 s: a socket silent this long is half-open (the laptop
+// slept, the Wi-Fi roamed), and the poll carries on from the last message heard.
+const WS_QUIET_MS = 100000;
 const ABORT = { end: "abort" }, TIME = { end: "time" }, FAIL = { end: "fail" };
 
 // Bytes from a socket → text. QuickJS has no Buffer.
@@ -32,8 +36,17 @@ const parseLine = (line) => { try { return eventOf(JSON.parse(line)); } catch { 
 export function makeRelay({ fetch, connectWs, now, sleep }) {
   const url = (topic) => `${LAN_RELAY}/${topic}`;
 
+  // A message posted, given up after LAN_STEP_MS unanswered (RelayTimeout: it may still have
+  // landed). A slice at a time on now(), as listen waits.
   async function publish(topic, msg) {
-    const r = await fetch(url(topic), { method: "POST", body: encodeMsg(msg) });
+    let done = false, r, err;
+    fetch(url(topic), { method: "POST", body: encodeMsg(msg) }).then((x) => { done = true; r = x; }, (e) => { done = true; err = e ?? new Error("relay unreachable"); });
+    const t0 = now();
+    for (let i = 0; !done; i++) {
+      if (now() - t0 >= LAN_STEP_MS) throw new RelayTimeout();
+      await (i < 3 ? Promise.resolve() : sleep(Math.min(SLICE_MS, Math.max(1, LAN_STEP_MS - (now() - t0)))));
+    }
+    if (err) throw err;
     if (r.status === 429) throw new RelayBusy();
     if (!r.ok) throw new Error(`relay answered ${r.status}`);
   }
@@ -84,7 +97,7 @@ export function makeRelay({ fetch, connectWs, now, sleep }) {
     let sock = null;
     try {
       const conn = connectWs(`${LAN_RELAY.replace(/^http/, "ws")}/${topic}/ws?since=${encodeURIComponent(since)}`);
-      const c = await wait(conn, LAN_POLL_MS);
+      const c = await wait(conn, WS_OPEN_MS);
       if (c.v) sock = c.v;
       else {
         // Gave up on it, but it may still open: close it then, or it stays subscribed (ntfy caps those per IP).
@@ -96,12 +109,13 @@ export function makeRelay({ fetch, connectWs, now, sleep }) {
     if (sock) {
       try {
         // ntfy sends an "open" event first; a socket that says nothing it understands within
-        // LAN_POLL_MS isn't one to wait on for ten minutes.
+        // WS_OPEN_MS isn't one to wait on for ten minutes. Heard: each read waits WS_QUIET_MS at
+        // most (keepalives come every 45 s), then the poll.
         const t0 = now();
         let heard = false;
         for (;;) {
-          if (!heard && now() - t0 >= LAN_POLL_MS) break;
-          const r = await wait(sock.read(), heard ? Infinity : Math.max(1, LAN_POLL_MS - (now() - t0)));
+          if (!heard && now() - t0 >= WS_OPEN_MS) break;
+          const r = await wait(sock.read(), heard ? WS_QUIET_MS : Math.max(1, WS_OPEN_MS - (now() - t0)));
           if (r === ABORT) return;
           over(r);
           if (r === FAIL || r.v == null) break;
@@ -129,28 +143,43 @@ export function makeRelay({ fetch, connectWs, now, sleep }) {
 }
 
 // Open a room and wait for someone to join. Unless `resume` (the host message is already there),
-// posts the host message first. → { guest } the first guest of the same version. Aborting through
-// `signal` posts a cancel and throws RoomCancelled; running out of time throws RelayTimeout.
+// posts the host message first (given up after LAN_STEP_MS: RelayTimeout). → { guest } the first
+// guest of the same version. Aborting through `signal` throws RoomCancelled; running out of time
+// throws RelayTimeout; the relay busy, RelayBusy. Any way out but a guest posts a cancel first (best
+// effort, once), so a friend who joins after is told the room is closed, not let into a match
+// nobody plays. (A host message that hung may yet land: its cancel goes too, not waited on.)
+// `signal.handoff` with the abort: another copy takes the room up, so no cancel.
 export async function hostRoom(relay, { code, name, team, seed, ver, resume, signal, until }, onStatus = () => {}) {
   const topic = topicOf(code);
-  if (!resume) {
-    onStatus("posting");
-    await relay.publish(topic, { lan: 1, k: "host", ver, at: relay.now(), name, team, seed });
+  let up = !!resume, unsure = false, guest = null;
+  const cancel = () => relay.publish(topic, { lan: 1, k: "cancel" }).catch(() => { /* the room lapses by itself */ });
+  try {
+    if (!resume) {
+      onStatus("posting");
+      try { await relay.publish(topic, { lan: 1, k: "host", ver, at: relay.now(), name, team, seed }); } catch (e) { if (e instanceof RelayTimeout) unsure = true; throw e; }
+      up = true;
+    }
+    onStatus("waiting");
+    await relay.listen(topic, { since: "10m", until: until ?? relay.now() + LAN_ROOM_MS, signal }, (m) => {
+      if (m.k === "guest" && m.ver === ver) { guest = m; return true; }
+      return false;
+    });
+  } finally {
+    // (Handed to another copy of the strip, which listens on: no cancel.)
+    if (signal?.handoff) { /* still open */ }
+    else if (!guest && up) await cancel();
+    else if (!guest && unsure) void cancel();
   }
-  onStatus("waiting");
-  let guest = null;
-  await relay.listen(topic, { since: "10m", until: until ?? relay.now() + LAN_ROOM_MS, signal }, (m) => {
-    if (m.k === "guest" && m.ver === ver) { guest = m; return true; }
-    return false;
-  });
   if (guest) return { guest };
-  try { await relay.publish(topic, { lan: 1, k: "cancel" }); } catch { /* the room lapses by itself */ }
   throw new RoomCancelled();
 }
 
 // Join a room: read what's there (one request), and if a host is waiting and nobody has joined,
 // post the guest message (one already there with its `id`: this join asked again, so in already). → { host }. Throws RoomMissing, RoomCancelled, RoomTaken or VersionMismatch.
-export async function joinRoom(relay, { code, name, team, ver, id }, onStatus = () => {}) {
+// `signal.aborted` (its deadline past) checked right before posting: RelayTimeout, nothing posted.
+// Once posted the host may already be playing, so this side is in too: onStatus("posted", host)
+// says so (to be kept), and the check after, if it fails (429, the network), counts as in.
+export async function joinRoom(relay, { code, name, team, ver, id, signal }, onStatus = () => {}) {
   const topic = topicOf(code);
   onStatus("looking");
   const list = await relay.peek(topic);
@@ -165,11 +194,19 @@ export async function joinRoom(relay, { code, name, team, ver, id }, onStatus = 
   if (firstGuest) throw new RoomTaken();
   if (host.ver !== ver) throw new VersionMismatch(ver, host.ver);
   onStatus("joining");
-  await relay.publish(topic, { lan: 1, k: "guest", ver, name, team, id });
+  if (signal?.aborted) throw new RelayTimeout();
+  onStatus("posting"); // (from here the host may have it: its caller stops counting time)
+  // Its answer never came (RelayTimeout): it may have landed, the check says.
+  let unsure = false;
+  try { await relay.publish(topic, { lan: 1, k: "guest", ver, name, team, id }); } catch (e) { if (!(e instanceof RelayTimeout)) throw e; unsure = true; }
+  if (!unsure) onStatus("posted", host);
   // Two at once both saw an empty room; the relay's order says whose guest message is the first.
   await relay.sleep(1000);
-  const first = (await relay.peek(topic)).find((x, i, a) => i > a.findIndex((y) => y.msg.k === "host") && x.msg.k === "guest");
+  let again;
+  try { again = await relay.peek(topic); } catch { if (unsure) throw new RelayTimeout(); return { host }; }
+  const first = again.find((x, i, a) => i > a.findIndex((y) => y.msg.k === "host") && x.msg.k === "guest");
   if (first && first.msg.id !== id) throw new RoomTaken();
+  if (unsure) { if (!first) throw new RelayTimeout(); onStatus("posted", host); }
   return { host };
 }
 

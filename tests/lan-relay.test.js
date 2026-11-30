@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LAN_POLL_MS, LAN_ROOM_MS, fighterOf } from "../mods/pokemon-herd/lan.js";
+import { LAN_POLL_MS, LAN_ROOM_MS, LAN_STEP_MS, fighterOf } from "../mods/pokemon-herd/lan.js";
 import { makeRelay, hostRoom, joinRoom, RelayBusy, RelayTimeout, RoomTaken, RoomCancelled, RoomMissing, VersionMismatch } from "../mods/pokemon-herd/lan-relay.js";
 
 const side = (o = {}) => ({ key: 6, alpha: false, shadow: false, hearts: 2, size: 1, effort: 1.02, moves: null, ab: "", megaAb: null, held: undefined, nfe: false, ...o });
@@ -260,4 +260,103 @@ test("a socket that only yields frames nobody understands: the poll takes over w
   await r.listen("t", { until: start + 60000 }, () => true);
   assert.ok(w.now() - start <= LAN_POLL_MS + 1500, `took ${w.now() - start}`);
   assert.ok(w.polls.length >= 1);
+});
+
+// The whole office shares one public IP, and ntfy.sh refills a request every 5 s per IP: the poll
+// is slower than that, so a room or two still leave the others room.
+test("the poll's pace: one request every 12 s at most", () => {
+  assert.equal(LAN_POLL_MS, 12000);
+});
+
+// A socket half-open (the laptop slept, the Wi-Fi roamed): its open event came, then nothing ever.
+// ntfy sends a keepalive about every 45 s, so a socket silent far longer than that is dead.
+test("a socket silent long past ntfy's keepalive: the poll takes over from the last message, long before the deadline", async () => {
+  const w = world();
+  let reads = 0;
+  const connectWs = async () => ({ read: () => (reads++ === 0 ? Promise.resolve(JSON.stringify({ event: "open" })) : new Promise(() => {})), write() {}, close() {} });
+  const r = makeRelay({ fetch: w.fetch, connectWs, now: w.now, sleep: w.sleep });
+  const start = w.now();
+  const p = r.listen("t", { until: start + LAN_ROOM_MS }, () => true);
+  await w.sleep(1000);
+  await r.publish("t", { lan: 1, k: "cancel" });
+  await p;
+  assert.ok(w.now() - start <= 120000 + LAN_POLL_MS + 2000, `took ${w.now() - start}`);
+  assert.ok(w.polls.length >= 1);
+});
+
+test("a socket that keeps sending keepalives is kept: no poll", async () => {
+  const w = world();
+  const connectWs = async () => {
+    let n = 0;
+    return { read: async () => { if (n++) await w.sleep(45000); return JSON.stringify({ event: n === 1 ? "open" : "keepalive" }); }, write() {}, close() {} };
+  };
+  const r = makeRelay({ fetch: w.fetch, connectWs, now: w.now, sleep: w.sleep });
+  await assert.rejects(r.listen("t", { until: w.now() + 400000 }, () => true), RelayTimeout);
+  assert.equal(w.polls.length, 0);
+});
+
+// A host's wait that ends any way but a guest (its deadline, the relay busy) still says the room
+// is closed: a friend who joins later is told so, not let in to a match nobody plays.
+test("a host whose wait ends without a guest (the deadline, the relay busy) posts its cancel", async () => {
+  const w = world(), r = w.relay();
+  await assert.rejects(hostRoom(r, host({ until: w.now() + 20000 })), RelayTimeout);
+  assert.deepEqual(w.topics.get(T).map((e) => JSON.parse(e.message).k), ["host", "cancel"]);
+  const w2 = world({ ws: false });
+  const busyGets = async (u, i = {}) => (i.method === "POST" ? w2.fetch(u, i) : { status: 429, ok: false, text: async () => "" });
+  const r2 = makeRelay({ fetch: busyGets, connectWs: w2.connectWs, now: w2.now, sleep: w2.sleep });
+  await assert.rejects(hostRoom(r2, host()), RelayBusy);
+  assert.deepEqual(w2.topics.get(T).map((e) => JSON.parse(e.message).k), ["host", "cancel"]);
+});
+
+// A host message the relay never answers: given up after LAN_STEP_MS ("Opening room…" not forever).
+test("a host message that hangs: RelayTimeout after LAN_STEP_MS", async () => {
+  const w = world(), r = makeRelay({ fetch: () => new Promise(() => {}), connectWs: w.connectWs, now: w.now, sleep: w.sleep });
+  const start = w.now();
+  await assert.rejects(hostRoom(r, host()), RelayTimeout);
+  assert.ok(w.now() - start >= LAN_STEP_MS && w.now() - start < LAN_STEP_MS + 2000, `took ${w.now() - start}`);
+});
+
+// The guest message posted, the host has it and plays: the guest must be in too, whatever the check after says.
+test("a guest whose check after posting fails (429): in, not an error", async () => {
+  const w = world();
+  let gets = 0;
+  const fetch = async (u, i = {}) => ((i.method ?? "GET") === "GET" && ++gets === 2 ? { status: 429, ok: false, text: async () => "" } : w.fetch(u, i));
+  const r = makeRelay({ fetch, connectWs: w.connectWs, now: w.now, sleep: w.sleep });
+  await r.publish(T, hostMsg({ seed: 77 }));
+  const said = [];
+  const j = await joinRoom(r, guest(), (st, h) => said.push([st, h?.seed]));
+  assert.equal(j.host.seed, 77);
+  assert.deepEqual(said.find(([st]) => st === "posted"), ["posted", 77], "told it's posted, with the host's message");
+  assert.equal(gets, 2);
+});
+
+test("a join given up (late) before it posts: nothing posted", async () => {
+  const w = world(), r = w.relay();
+  await r.publish(T, hostMsg());
+  await assert.rejects(joinRoom(r, guest({ signal: { aborted: true } })), RelayTimeout);
+  assert.equal(posts(w), 1);
+});
+
+// Its POST never answered, though it landed: the check finds it the first guest's, so in.
+test("a guest message whose answer never comes, though it landed: in", async () => {
+  const w = world();
+  const fetch = (u, i = {}) => { if (i.method === "POST" && i.body.includes('"guest"')) { void w.fetch(u, i); return new Promise(() => {}); } return w.fetch(u, i); };
+  const r = makeRelay({ fetch, connectWs: w.connectWs, now: w.now, sleep: w.sleep });
+  await r.publish(T, hostMsg({ seed: 5 }));
+  assert.equal((await joinRoom(r, guest())).host.seed, 5);
+  // Not landed: lost touch.
+  const w2 = world();
+  const r2 = makeRelay({ fetch: (u, i = {}) => (i.method === "POST" && i.body.includes('"guest"') ? new Promise(() => {}) : w2.fetch(u, i)), connectWs: w2.connectWs, now: w2.now, sleep: w2.sleep });
+  await r2.publish(T, hostMsg());
+  await assert.rejects(joinRoom(r2, guest()), RelayTimeout);
+});
+
+// Handed to another copy of the strip (it listens on): stopped, but the room stays open.
+test("a host aborted with handoff posts no cancel", async () => {
+  const w = world(), r = w.relay(), signal = { aborted: false };
+  const p = assert.rejects(hostRoom(r, host({ signal })), RoomCancelled);
+  await w.sleep(100);
+  signal.handoff = true; signal.aborted = true;
+  await p;
+  assert.deepEqual(w.topics.get(T).map((e) => JSON.parse(e.message).k), ["host"]);
 });

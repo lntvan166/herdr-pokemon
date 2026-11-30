@@ -16,7 +16,7 @@ export const LAN_RELAY = "https://ntfy.sh";
 export const LAN_TOPIC_PREFIX = "pkmn-lan-";
 export const LAN_ROOM_MS = 600000; // a room stays open ten minutes
 export const LAN_STEP_MS = 30000; // each step of the handshake waits this long
-export const LAN_POLL_MS = 5000;
+export const LAN_POLL_MS = 12000; // ntfy.sh refills one request per 5 s per IP, and the office shares one
 export const LAN_MAX_BYTES = 3500; // a message bigger than this is no team's
 export const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L
 const NAME_MAX = 20, NICK_MAX = 12;
