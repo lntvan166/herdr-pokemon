@@ -367,7 +367,7 @@ test("battle a friend on the strip: the room waits there, a friend joins, winner
       if (!six && [0, 1, 2].every((i) => st.mons[ME(i)] && st.mons[THEM(i)])) {
         six = true;
         const text = drawn(st);
-        assert.match(text, /Battling Mai…/);
+        assert.doesNotMatch(text, /Battling Mai…/, "no line over the fight");
         assert.doesNotMatch(text, /space0/, "p0's own isn't drawn twice: it's in the battle");
         assert.match(text, /space1/, "the others still are");
         for (let i = 0; i < 3; i++) assert.ok(st.mons[ME(i)].x < st.mons[THEM(i)].x, "yours on the left");

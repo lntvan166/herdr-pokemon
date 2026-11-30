@@ -185,7 +185,8 @@ export function lanLine(room, held = {}) {
     case "open": return { text: room.posted ? `Waiting · ${room.code}` : "Opening room…", act: "Cancel" };
     case "joining": return { text: `Joining ${room.code}…`, act: null };
     case "error": return { text: String(room.error ?? ERROR_TEXT.RelayTimeout), act: "OK" };
-    case "matched": case "playing": return { text: room.phase === "matched" && held?.raid ? "Waiting for the raid…" : `Battling ${room.opp?.name ?? "your friend"}…`, act: null };
+    case "matched": return { text: held?.raid ? "Waiting for the raid…" : `Battling ${room.opp?.name ?? "your friend"}…`, act: null };
+    case "playing": return null; // (nothing over the fight: their names say whose, the moves need the room)
     case "done": return room.result ? { text: String(room.result), act: null } : null;
     default: return null;
   }

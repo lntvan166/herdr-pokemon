@@ -191,9 +191,9 @@ test("lanErrorText and lanLine: the strip's words", () => {
   assert.deepEqual(lanLine({ ...room, posted: true }), { text: "Waiting · K7F2QX", act: "Cancel" });
   assert.deepEqual(lanLine({ ...room, role: "guest", phase: "joining" }), { text: "Joining K7F2QX…", act: null });
   assert.deepEqual(lanLine({ ...room, phase: "error", error: "That room was closed" }), { text: "That room was closed", act: "OK" });
-  assert.deepEqual(lanLine({ ...room, phase: "playing", opp: { name: "Mai" } }), { text: "Battling Mai…", act: null });
+  assert.equal(lanLine({ ...room, phase: "playing", opp: { name: "Mai" } }), null, "nothing over the fight");
   assert.deepEqual(lanLine({ ...room, phase: "matched", opp: { name: "Mai" } }, { raid: true }), { text: "Waiting for the raid…", act: null }, "held by a raid");
-  assert.deepEqual(lanLine({ ...room, phase: "playing", opp: { name: "Mai" } }, { raid: true }), { text: "Battling Mai…", act: null });
+  assert.equal(lanLine({ ...room, phase: "playing", opp: { name: "Mai" } }, { raid: true }), null);
   assert.deepEqual(lanLine({ ...room, phase: "done", result: "You won · 2 left · vs Mai 5–3" }), { text: "You won · 2 left · vs Mai 5–3", act: null });
   assert.equal(lanLine(null), null);
   assert.equal(lanLine({ phase: "what" }), null);
