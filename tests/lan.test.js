@@ -102,3 +102,35 @@ test("records by trainer name", () => {
   assert.deepEqual(lanRecordOf(r, "Zed"), [0, 0]);
   assert.deepEqual(lanRecordOf(undefined, "Zed"), [0, 0]);
 });
+
+test("hardening: strangers' text never throws", () => {
+  assert.doesNotThrow(() => decodeMsg('{"lan":1,"k":"cancel","x":"\\ud800"}'));
+  assert.equal(decodeMsg("\ud800"), null);
+  const ok = { lan: 1, k: "host", ver: "1", at: 1, name: "Mai", team: team(), seed: 1 };
+  assert.equal(decodeMsg(JSON.stringify({ ...ok, name: "   " })), null);
+  assert.equal(decodeMsg(JSON.stringify({ ...ok, k: "guest", id: "x", name: "" })), null);
+  const hostile = [
+    { ...ok, team: [null, null, null] },
+    { ...ok, team: [1, "a", []] },
+    { ...ok, team: ok.team.map((f) => ({ ...f, side: { ...f.side, moves: { 0: "Tackle", length: 1 }, held: "__proto__", nature: "__proto__", ab: "__proto__" } })) },
+    { ...ok, team: ok.team.map((f) => ({ ...f, side: { ...f.side, held: "constructor", nature: "constructor", moves: ["__proto__"] }, look: { ...f.look, form: "__proto__", nick: 5 } })) },
+    { ...ok, name: { a: 1 }, seed: "x" },
+  ];
+  for (const h of hostile) {
+    let r;
+    assert.doesNotThrow(() => { r = decodeMsg(JSON.stringify(h)); });
+    if (r) for (const f of r.team) { assert.equal("held" in f.side, false); assert.equal("nature" in f.side, false); assert.equal(f.side.ab, ""); assert.equal(f.side.moves, null); }
+  }
+});
+
+test("hardening: records under prototype-ish names", () => {
+  for (const n of ["__proto__", "constructor", "toString"]) {
+    let r = withLanResult({}, n, true);
+    r = withLanResult(r, n, false);
+    assert.deepEqual(lanRecordOf(r, n), [1, 1]);
+    assert.equal(Object.getPrototypeOf(r), Object.prototype);
+    assert.deepEqual(lanRecordOf(withLanResult(JSON.parse(JSON.stringify(r)), n, true), n), [2, 1]);
+  }
+  assert.deepEqual(lanRecordOf({}, "__proto__"), [0, 0]);
+  assert.deepEqual(lanRecordOf({}, "constructor"), [0, 0]);
+});

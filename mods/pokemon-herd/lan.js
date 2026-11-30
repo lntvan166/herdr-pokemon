@@ -96,7 +96,8 @@ export function clampFighter(f) {
   return { side, look };
 }
 
-const textBytes = (t) => encodeURIComponent(t).replace(/%../g, "x").length;
+// Its size in bytes; Infinity for text that isn't valid (a lone surrogate throws), so it's refused.
+const textBytes = (t) => { try { return encodeURIComponent(t).replace(/%../g, "x").length; } catch { return Infinity; } };
 export const encodeMsg = (msg) => JSON.stringify(msg);
 // A relay message → { lan, k, … } with its team clamped, or null for anything that isn't one.
 export function decodeMsg(text) {
@@ -110,6 +111,7 @@ export function decodeMsg(text) {
   const team = m.team.map(clampFighter);
   if (team.includes(null)) return null;
   const name = clean(m.name, NAME_MAX), ver = clean(m.ver, 16);
+  if (!name) return null;
   if (m.k === "host") {
     if (!num(m.seed)) return null;
     return { lan: 1, k: "host", ver, at: num(m.at) ? m.at : 0, name, team, seed: m.seed >>> 0 };
@@ -128,13 +130,12 @@ export function lanMatch(hostTeam, guestTeam, seed) {
 
 // Matches won and lost, by the other trainer's name: { [name]: { w, l } }.
 const MAX_NAMES = 100;
+const own = (records, name) => (records && typeof records === "object" && Object.hasOwn(records, name) ? records[name] : null);
 export function withLanResult(records, name, won) {
-  const out = { ...(records && typeof records === "object" ? records : {}) };
-  const r = out[name] ?? {};
+  const r = own(records, name) ?? {};
   const next = { w: (r.w ?? 0) + (won ? 1 : 0), l: (r.l ?? 0) + (won ? 0 : 1) };
-  delete out[name];
-  out[name] = next; // the latest last
-  for (const k of Object.keys(out).slice(0, Math.max(0, Object.keys(out).length - MAX_NAMES))) delete out[k];
-  return out;
+  // By entries, not assignment: a name like "__proto__" is an ordinary key. The latest last.
+  const kept = Object.entries(records && typeof records === "object" ? records : {}).filter(([k]) => k !== name);
+  return Object.fromEntries([...kept, [name, next]].slice(-MAX_NAMES));
 }
-export const lanRecordOf = (records, name) => [records?.[name]?.w ?? 0, records?.[name]?.l ?? 0];
+export const lanRecordOf = (records, name) => [own(records, name)?.w ?? 0, own(records, name)?.l ?? 0];
