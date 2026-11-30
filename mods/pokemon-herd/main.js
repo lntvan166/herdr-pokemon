@@ -1705,7 +1705,8 @@ export default class PokemonHerd extends View {
     if (run && room?.code !== run.code) { run.signal.aborted = true; this.lanRun = null; }
     if (!room || !this.leader) return;
     // The result said long enough: done with. (One that never played out, after ten minutes too.)
-    if ((room.phase === "done" && now - (room.doneAt ?? 0) > LAN_SAY_MS) || (room.phase === "playing" && now - (room.playAt ?? 0) > LAN_ROOM_MS)) { setShared(LAN_KEY, null); return; }
+    if ((room.phase === "done" && now - (room.doneAt ?? 0) > LAN_SAY_MS) || (room.phase === "playing" && now - (room.playAt ?? 0) > LAN_ROOM_MS)
+      || (room.phase === "matched" && now - (room.matchedAt ?? room.at ?? 0) > LAN_ROOM_MS)) { setShared(LAN_KEY, null); return; } // (and one matched that never got a free strip)
     const host = room.phase === "open", code = room.code;
     if ((!host && room.phase !== "joining") || this.lanRun) return;
     if (!(now - room.at <= (host ? LAN_ROOM_MS : LAN_STEP_MS))) { this.lanSet(code, { phase: "error", error: host ? LAN_NOBODY : lanErrorText(new RelayTimeout()) }); return; }
@@ -1718,12 +1719,16 @@ export default class PokemonHerd extends View {
           const until = relay.now() + Math.max(0, room.at + LAN_ROOM_MS - Date.now());
           const { guest } = await hostRoom(relay, { code, name, team, seed: room.seed, ver: VERSION, resume: !!room.posted, signal, until },
             (st) => { if (st === "waiting" && !signal.aborted) { this.lanSet(code, { posted: true }); cx.notify(); } });
-          this.lanSet(code, { phase: "matched", opp: { name: guest.name, team: guest.team } });
+          this.lanSet(code, { phase: "matched", matchedAt: Date.now(), opp: { name: guest.name, team: guest.team } });
         } else {
           // joinRoom keeps no clock of its own: given up LAN_STEP_MS after it was asked for.
           const late = cx.sleep(Math.max(0, room.at + LAN_STEP_MS - Date.now())).then(() => { throw new RelayTimeout(); });
-          const { host: h } = await Promise.race([joinRoom(relay, { code, name, team, ver: VERSION, id: Math.random().toString(36).slice(2, 12) }), late]);
-          this.lanSet(code, { phase: "matched", seed: h.seed, opp: { name: h.name, team: h.team } });
+          // Its guest id kept with the room first: a run again (a reload, another strip counting) is
+          // the same guest, and finds its own message ours, not the room taken.
+          const was = shared(LAN_KEY), id = (was?.code === code && typeof was.id === "string" && was.id) || Math.random().toString(36).slice(2, 12);
+          this.lanSet(code, { id });
+          const { host: h } = await Promise.race([joinRoom(relay, { code, name, team, ver: VERSION, id }), late]);
+          this.lanSet(code, { phase: "matched", matchedAt: Date.now(), seed: h.seed, opp: { name: h.name, team: h.team } });
         }
       } catch (e) {
         if (!signal.aborted) this.lanSet(code, { phase: "error", error: host && e?.name === "RelayTimeout" ? LAN_NOBODY : lanErrorText(e) });
@@ -1805,7 +1810,8 @@ export default class PokemonHerd extends View {
           return !!v && v !== "loading";
         }));
         if (room.phase === "matched") {
-          const busy = !!this.visitor || Object.entries(this.mons).some(([k, m]) => !k.startsWith("lan:") && m.battleUntil > now);
+          // (A raid's egg or battle counts: between strikes no agent is mid-battle, but its boss holds the middle.)
+          const busy = !!this.visitor || ["egg", "battle"].includes(raidPhase(loadRaid(shared(RAID_KEY)), now)) || Object.entries(this.mons).some(([k, m]) => !k.startsWith("lan:") && m.battleUntil > now);
           if (this.leader && ready && !busy) setShared(LAN_KEY, { ...room, phase: "playing", playAt: now });
           return false;
         }
@@ -2595,7 +2601,7 @@ export default class PokemonHerd extends View {
   }
 
   raidEgg(before, after, now) {
-    if (!settingsNow().raids) return;
+    if (!settingsNow().raids || lanHolds()) return; // (none laid while a friend's battle is about to play, or playing)
     const r = loadRaid(shared(RAID_KEY));
     const day = dayOf(now), laid = eggsOn(r, day); // the day's eggs so far: 2 at most, however many agents
     if (!laysEgg(before, after, raidPhase(r, now), laid)) return;

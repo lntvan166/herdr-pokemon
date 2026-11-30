@@ -76,6 +76,21 @@ test("the first guest wins; a later one is told the room is taken", async () => 
   await assert.rejects(joinRoom(r, guest({ name: "Cy", id: "g2" })), RoomTaken);
 });
 
+// The same join asked again (a reload, another strip counting) with its id: in already, not taken,
+// and no second guest message.
+test("a join asked again with its own id: the room is its, nothing posted twice", async () => {
+  const w = world(), r = w.relay();
+  const h = hostRoom(r, host());
+  await w.sleep(100);
+  await joinRoom(r, guest());
+  await h;
+  const before = posts(w);
+  const again = await joinRoom(r, guest());
+  assert.equal(again.host.seed, 12345);
+  assert.equal(posts(w), before, "no second guest message");
+  await assert.rejects(joinRoom(r, guest({ id: "g2" })), RoomTaken, "another id: still taken");
+});
+
 test("two guests at once: the one the relay put second is told it's taken", async () => {
   const w = world(), r = w.relay();
   await r.publish(T, hostMsg());

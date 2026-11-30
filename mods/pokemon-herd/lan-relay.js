@@ -149,7 +149,7 @@ export async function hostRoom(relay, { code, name, team, seed, ver, resume, sig
 }
 
 // Join a room: read what's there (one request), and if a host is waiting and nobody has joined,
-// post the guest message. → { host }. Throws RoomMissing, RoomCancelled, RoomTaken or VersionMismatch.
+// post the guest message (one already there with its `id`: this join asked again, so in already). → { host }. Throws RoomMissing, RoomCancelled, RoomTaken or VersionMismatch.
 export async function joinRoom(relay, { code, name, team, ver, id }, onStatus = () => {}) {
   const topic = topicOf(code);
   onStatus("looking");
@@ -158,8 +158,11 @@ export async function joinRoom(relay, { code, name, team, ver, id }, onStatus = 
   if (at < 0) throw new RoomMissing();
   const after = list.slice(at + 1);
   if (after.some((x) => x.msg.k === "cancel")) throw new RoomCancelled();
-  if (after.some((x) => x.msg.k === "guest")) throw new RoomTaken();
   const host = list[at].msg;
+  // Its first guest ours (this same join asked again: a reload, another strip): in already.
+  const firstGuest = after.find((x) => x.msg.k === "guest");
+  if (firstGuest?.msg.id === id) { onStatus("joining"); return { host }; }
+  if (firstGuest) throw new RoomTaken();
   if (host.ver !== ver) throw new VersionMismatch(ver, host.ver);
   onStatus("joining");
   await relay.publish(topic, { lan: 1, k: "guest", ver, name, team, id });

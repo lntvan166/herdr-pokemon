@@ -477,6 +477,71 @@ test("battle a friend on the strip: a room open before a reload is listened to a
   } finally { lanStop(); }
 });
 
+// A reload mid-join: its guest id kept with the room, so the join asked again finds its own message
+// (already posted) and is in, not told the room is taken while the host plays.
+test("battle a friend on the strip: a join a reload cut short is taken up again as the same guest", async () => {
+  seed();
+  const w = await lanWorld();
+  try {
+    const team = await lanTeam([6, 37, 133]);
+    await w.relay.publish("pkmn-lan-hjk2m3", { lan: 1, k: "host", ver: ids.VERSION, at: 0, name: "Ash", team, seed: 7 });
+    await w.relay.publish("pkmn-lan-hjk2m3", { lan: 1, k: "guest", ver: ids.VERSION, name: "Mai", team, id: "g7" });
+    H.store.set(LAN, { role: "guest", code: "HJK2M3", name: "Mai", team, at: Date.now() - 5000, phase: "joining", id: "g7" });
+    const st = lanStrip(), acx = lanCx();
+    st.tick(acx);
+    await settle(() => H.store.get(LAN).phase !== "joining");
+    assert.equal(H.store.get(LAN).phase, "matched", H.store.get(LAN).error);
+    assert.equal(H.store.get(LAN).seed, 7);
+    assert.equal(w.msgs("HJK2M3").length, 2, "no second guest message");
+    // A fresh join: its id kept with the room, the one it posted.
+    seed();
+    const w2 = await lanWorld();
+    await w2.relay.publish("pkmn-lan-hjk2m3", { lan: 1, k: "host", ver: ids.VERSION, at: 0, name: "Ash", team, seed: 7 });
+    H.store.set(LAN, { role: "guest", code: "HJK2M3", name: "Mai", team, at: Date.now(), phase: "joining" });
+    const st2 = lanStrip();
+    st2.tick(acx);
+    await settle(() => H.store.get(LAN).phase !== "joining");
+    const id = H.store.get(LAN).id;
+    assert.ok(typeof id === "string" && id.length > 0, "its id kept");
+    assert.equal(w2.msgs("HJK2M3").find((m) => m.k === "guest").id, id);
+  } finally { lanStop(); }
+});
+
+// A raid on (its egg, or its boss): no match starts (the boss holds the middle), no egg is laid
+// while a match waits or plays; a match that never got a free strip is dropped after ten minutes.
+test("battle a friend on the strip: a raid holds it back and lays no egg meanwhile; matched, never played, dropped", async () => {
+  const lan = await import("../mods/pokemon-herd/lan.js"), ev = await import("../mods/pokemon-herd/events.js");
+  const RAID = `${ids.MOD}-raid`;
+  seed();
+  H.store.set(`${ids.MOD}-settings`, { v: 1, raids: true });
+  await new Promise((r) => setTimeout(r, 300)); // (settings are read again after 250 ms)
+  const clock = lanClock();
+  try {
+    const team = await lanTeam([6, 37, 133]);
+    const room = { role: "host", code: "K7F2QX", name: "Ash", team, at: Date.now(), seed: 42, phase: "matched", matchedAt: Date.now(), opp: { name: "Mai", team: await lanTeam([9, 25, 448]) } };
+    H.store.set(LAN, room);
+    const raid = ev.newRaid(Date.now(), Math.random, { caught: new Set(), agents: 3, day: "d", eggs: 0 });
+    assert.ok(ev.loadRaid(raid) && ev.raidPhase(ev.loadRaid(raid), Date.now()) === "egg");
+    H.store.set(RAID, raid);
+    const st = lanStrip(), acx = lanCx();
+    for (let i = 0; i < 40; i++) { clock.add(250); st.tick(acx); }
+    assert.equal(H.store.get(LAN).phase, "matched", "a raid's egg: it waits");
+    H.store.delete(RAID);
+    st.raidEgg(lan.LAN_STEP_MS, ev.RAID_WORK + 1, Date.now());
+    assert.equal(H.store.get(RAID), undefined, "no egg laid while it waits");
+    for (let i = 0; i < 8 && H.store.get(LAN).phase === "matched"; i++) { clock.add(250); st.tick(acx); }
+    assert.equal(H.store.get(LAN).phase, "playing", "the raid gone: it starts");
+    // (And with no room, the same work lays one: the hold is what kept it.)
+    H.store.set(LAN, null);
+    st.raidEgg(ev.RAID_WORK - 1, ev.RAID_WORK + 1, Date.now());
+    assert.ok(H.store.get(RAID), "an egg, with no match on");
+    // Matched, the strip never free: dropped after LAN_ROOM_MS (the Box can open another).
+    H.store.set(LAN, { ...room, matchedAt: Date.now() - lan.LAN_ROOM_MS - 1000 });
+    st.tick(acx);
+    assert.equal(H.store.get(LAN) ?? null, null);
+  } finally { clock.restore(); lanStop(); }
+});
+
 test("battle a friend on the strip: Cancel closes the room (a cancel on the relay) and forgets it", async () => {
   seed();
   const w = await lanWorld();
