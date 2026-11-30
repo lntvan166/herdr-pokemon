@@ -128,7 +128,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = n
       const held = hp[to] <= 0 && sturdyHolds(ab[to], before);
       if (held) { hp[to] = 0.01; said.push(`${to}:${held}`); } // Sturdy, Focus Sash: it hangs on
       if (r.heal) hp[to] = Math.min(1, hp[to] + r.heal); // Water Absorb…: a quarter back
-      const after = afterHit(ab[by], ab[to], move, { ...r, fainted: hp[to] <= 0 }, r.type);
+      const after = afterHit(ab[by], ab[to], move, { ...r, fainted: hp[to] <= 0 }, r.type, rnd);
       said.push(...tag(by, after.att), ...tag(to, after.def));
       const turn = { by, move: { ...move, eff: d.eff }, dmg, hp: hp[to] };
       if (after.stages?.att.length) turn.self = after.stages.att.map(([s, n]) => `${s}:${n}`).join(","); // (Close Combat: its own Def, SpD down)

@@ -118,3 +118,25 @@ test("a spar: Swords Dance first, then harder hits", async () => {
   }
   assert.ok(saw, "Swords Dance used at least once");
 });
+
+test("a spar with a seeded rnd never reaches Math.random: same seed, same fight", () => {
+  const seeded = (s) => () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  const real = Math.random;
+  Math.random = () => { throw new Error("Math.random reached"); };
+  try {
+    for (const [a, b] of [[{ key: 6, ab: "blaze", held: "life-orb" }, { key: 445, ab: "rough-skin", held: "rocky-helmet" }],
+                          [{ key: 94, ab: "cursed-body" }, { key: 248, ab: "sand-stream" }],
+                          [{ key: 658, ab: "protean" }, { key: 143, ab: "thick-fat", held: "leftovers" }]]) {
+      for (let s = 1; s <= 40; s++) assert.deepEqual(sparTurns(a, b, seeded(s)), sparTurns(a, b, seeded(s)));
+    }
+  } finally { Math.random = real; }
+});
+
+test("a chance of its own stat rising (Charge Beam) is rolled on the spar's rnd, not Math.random", () => {
+  const real = Math.random;
+  Math.random = () => { throw new Error("Math.random reached"); };
+  try {
+    const beam = () => ({ name: "Charge Beam", type: "electric", power: 50, cat: "special" });
+    sparTurns({ key: 25 }, { key: 143 }, () => 0.3, beam);
+  } finally { Math.random = real; }
+});
