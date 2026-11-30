@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LAN_RELAY, LAN_MAX_BYTES, CODE_CHARS, newCode, parseCode, topicOf, rng, fighterOf, clampFighter, encodeMsg, decodeMsg, lanMatch, withLanResult, lanRecordOf, lanErrorText, lanLine, lanPick, lanPlay, lanResultText, LAN_NOBODY } from "../mods/pokemon-herd/lan.js";
+import { LAN_RELAY, LAN_MAX_BYTES, CODE_CHARS, newCode, parseCode, topicOf, rng, fighterOf, clampFighter, encodeMsg, decodeMsg, lanMatch, LAN_MAX_TURNS, withLanResult, lanRecordOf, lanErrorText, lanLine, lanPick, lanPlay, lanResultText, LAN_NOBODY } from "../mods/pokemon-herd/lan.js";
 import { MAX_HEARTS } from "../mods/pokemon-herd/picks.js";
 import { EFFORT_PER_HEART } from "../mods/pokemon-herd/trainer.js";
 import { learnableOf } from "../mods/pokemon-herd/moves.js";
@@ -71,7 +71,7 @@ test("messages: encode/decode is stable and strict", () => {
 });
 
 test("the biggest team fits in one message", () => {
-  const big = [6, 3, 9].map((d) => {
+  const big = [6, 150, 26].map((d) => { // (Megas that exist: base-stats.js FORM_BASE)
     const key = `${d}mX`;
     const mv = learnableOf(key).map((x) => x.name).sort((a, b) => b.length - a.length).slice(0, 4);
     return fighterOf({ dex: d, shiny: true, gender: "f", nick: "n".repeat(12) }, key, side({ key, alpha: true, shadow: true, hearts: 5, size: 1.37, effort: 1.05, nature: "brave", moves: mv, ab: "speed-boost", megaAb: megaAbility(key), held: "assault-vest", nfe: true }));
@@ -81,16 +81,54 @@ test("the biggest team fits in one message", () => {
   assert.ok(decodeMsg(text));
 });
 
-test("lanMatch: same on both screens, 3 rounds, a winner by 2", () => {
+// Winner stays: each side's first out; the one that faints goes, its side's next comes in, the
+// winner staying with the health it has left; the side out of its three first loses.
+test("lanMatch: winner stays, the same on both screens, Math.random never reached", () => {
   const H = team(), G = [fighter(150, {}, { dex: 150 }), fighter(130, {}, { dex: 130 }), fighter(149, {}, { dex: 149 })];
-  const a = lanMatch(H, G, 7), b = lanMatch(H, G, 7);
+  const real = Math.random;
+  Math.random = () => { throw new Error("Math.random reached"); };
+  let a, b, c;
+  try {
+    a = lanMatch(H, G, 7); b = lanMatch(H, G, 7);
+    const dirty = (f) => clampFighter({ side: { ...f.side, hearts: 99, effort: 9, ab: "zz", moves: ["Nope"], held: "zz" }, look: f.look });
+    c = lanMatch(H.map(dirty), G.map(dirty), 4294967295);
+  } finally { Math.random = real; }
   assert.deepEqual(a, b);
-  assert.equal(a.rounds.length, 3);
-  assert.equal(a.score[0] + a.score[1], 3);
-  assert.equal(a.winner, a.score[0] >= 2 ? "host" : "guest");
-  const dirty = (f) => clampFighter({ side: { ...f.side, hearts: 99, effort: 9, ab: "zz", moves: ["Nope"], held: "zz" }, look: f.look });
-  const c = lanMatch(H.map(dirty), G.map(dirty), 4294967295);
-  assert.equal(c.score[0] + c.score[1], 3);
+  assert.equal(LAN_MAX_TURNS, 50);
+  for (const m of [a, c]) {
+    assert.ok(m.meetings.length >= 2 && m.meetings.length <= 5, `${m.meetings.length} meetings`);
+    assert.ok(["host", "guest"].includes(m.winner));
+    assert.ok(m.left >= 1 && m.left <= 3);
+    assert.equal("rounds" in m, false);
+    assert.equal("score" in m, false);
+    // The first meeting: each side's #1, both at full health.
+    assert.deepEqual([m.meetings[0].h, m.meetings[0].g], [0, 0]);
+    for (let i = 1; i < m.meetings.length; i++) {
+      const p = m.meetings[i - 1], q = m.meetings[i];
+      const hostStays = p.result.winner === "a" && p.result.hp.a > 0, guestStays = p.result.winner === "b" && p.result.hp.b > 0;
+      assert.equal(q.h, hostStays ? p.h : p.h + 1, `meeting ${i}: the host's`);
+      assert.equal(q.g, guestStays ? p.g : p.g + 1, `meeting ${i}: the guest's`);
+      // The one staying comes back with the health it had left (its first blow taken from there).
+      const stay = hostStays ? "a" : guestStays ? "b" : null;
+      if (stay) {
+        const firstOn = q.result.turns.find((t) => t.move && t.by !== stay && !t.move.status);
+        if (firstOn) assert.ok(firstOn.hp <= p.result.hp[stay] + 1e-9, `meeting ${i}: health carried`);
+      }
+    }
+    const last = m.meetings.at(-1);
+    assert.equal(m.winner, last.result.winner === "a" ? "host" : "guest");
+    const at = m.winner === "host" ? last.h : last.g;
+    assert.equal(m.left, Math.max(1, 3 - at - (last.result.hp[last.result.winner] > 0 ? 0 : 1)));
+  }
+});
+
+// A meeting at the cap: the lower health leaves; an exact tie, the guest's.
+test("lanMatch: each meeting's winner by health left, a tie the guest's to leave", () => {
+  const S = [0, 1, 2].map(() => fighter(213, {}, { dex: 213 }));
+  for (const seed of [1, 2, 3]) {
+    const m = lanMatch(S, S, seed);
+    for (const { result: r } of m.meetings) assert.equal(r.winner, r.hp.a > r.hp.b ? "a" : r.hp.b > r.hp.a ? "b" : "a");
+  }
 });
 
 test("records by trainer name", () => {
@@ -153,7 +191,9 @@ test("lanErrorText and lanLine: the strip's words", () => {
   assert.deepEqual(lanLine({ ...room, role: "guest", phase: "joining" }), { text: "Joining K7F2QX…", act: null });
   assert.deepEqual(lanLine({ ...room, phase: "error", error: "That room was closed" }), { text: "That room was closed", act: "OK" });
   assert.deepEqual(lanLine({ ...room, phase: "playing", opp: { name: "Mai" } }), { text: "Battling Mai…", act: null });
-  assert.deepEqual(lanLine({ ...room, phase: "done", result: "You won 2–1 · vs Mai 5–3" }), { text: "You won 2–1 · vs Mai 5–3", act: null });
+  assert.deepEqual(lanLine({ ...room, phase: "matched", opp: { name: "Mai" } }, { raid: true }), { text: "Waiting for the raid…", act: null }, "held by a raid");
+  assert.deepEqual(lanLine({ ...room, phase: "playing", opp: { name: "Mai" } }, { raid: true }), { text: "Battling Mai…", act: null });
+  assert.deepEqual(lanLine({ ...room, phase: "done", result: "You won · 2 left · vs Mai 5–3" }), { text: "You won · 2 left · vs Mai 5–3", act: null });
   assert.equal(lanLine(null), null);
   assert.equal(lanLine({ phase: "what" }), null);
 });
@@ -177,8 +217,8 @@ test("lanPlay: the same match on both screens, each its own result", () => {
   assert.deepEqual(guest.match, m);
   assert.equal(host.won, m.winner === "host");
   assert.equal(guest.won, m.winner === "guest");
-  assert.deepEqual(host.score, m.score);
-  assert.deepEqual(guest.score, [m.score[1], m.score[0]]);
+  assert.equal(host.left, m.left);
+  assert.equal(guest.left, m.left);
   assert.equal(host.mine[0].look.dex, 6);
   assert.equal(guest.mine[0].look.dex, 9);
   // Yours as the friend sees it: clamped (hearts past the most play as the most, on both).
@@ -189,7 +229,16 @@ test("lanPlay: the same match on both screens, each its own result", () => {
   assert.equal(lanPlay({ role: "host", name: "Ann", team: h, opp: { name: "Bob", team: g } }), null, "no seed");
 });
 
-test("lanResultText: who won, the score, your record with them", () => {
-  assert.equal(lanResultText({ won: true, score: [2, 1] }, "Mai", [5, 3]), "You won 2–1 · vs Mai 5–3");
-  assert.equal(lanResultText({ won: false, score: [0, 2] }, "Mai", [5, 4]), "Mai won 2–0 · vs Mai 5–4");
+test("lanResultText: who won, how many left standing (a sweep), your record with them", () => {
+  assert.equal(lanResultText({ won: true, left: 2 }, "Mai", [5, 3]), "You won · 2 left · vs Mai 5–3");
+  assert.equal(lanResultText({ won: false, left: 1 }, "Mai", [5, 4]), "Mai won · 1 left · vs Mai 5–4");
+  assert.equal(lanResultText({ won: true, left: 3 }, "Mai", [6, 3]), "You swept 3–0 · vs Mai 6–3");
+  assert.equal(lanResultText({ won: false, left: 3 }, "Mai", [5, 5]), "Mai swept 3–0 · vs Mai 5–5");
+});
+
+// A Mega key a fighter may have: only one the game's own data knows (the same on every machine,
+// base-stats.js FORM_BASE), never one a stranger made up.
+test("clampFighter: a Mega that doesn't exist is no fighter", () => {
+  for (const key of ["25m", "3mY", "6m", "6mZ"]) assert.equal(clampFighter({ side: side({ key }), look: { dex: parseInt(key, 10) } }), null, key);
+  for (const key of ["6mX", "6mY", "3m", "150mY"]) assert.ok(clampFighter({ side: side({ key }), look: { dex: parseInt(key, 10) } }), key);
 });

@@ -59,12 +59,15 @@ export const STATUS_COLOR = { cnf: "#e070b0", par: "#f8d030", brn: "#f08030", ps
 // when its burn or poison hurts it after. Each picks its move as the round starts; Ice Shard
 // (PRIORITY) goes first whatever the Speed. Their abilities: `entry` { a, b } (ids) shown as they
 // meet (Intimidate…); a turn's `abil` (ids) the ones that touched its hit, each once a spar.
-export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = null) {
-  const side = { a: A, b: B }, hp = { a: 1, b: 1 };
+// `opts` (a friend's battle, lan.js): `hp` { a, b } each one's health as it comes in (else full),
+// `rounds` the most rounds (else SPAR_TURNS). Everything else starts fresh either way.
+export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = null, opts = {}) {
+  const side = { a: A, b: B }, hp = { a: opts?.hp?.a ?? 1, b: opts?.hp?.b ?? 1 };
+  const maxRounds = opts?.rounds ?? SPAR_TURNS;
   const st = { a: { stage: {} }, b: { stage: {} } }; // status, stat stages (multipliers)
   const turns = [];
   // Their abilities: each one's side (stages of its own, as abilities.js keeps them).
-  const ab = { a: newSide(A.ab, 1, { item: A.held, nfe: A.nfe }), b: newSide(B.ab, 1, { item: B.held, nfe: B.nfe }) }; // (and what each holds)
+  const ab = { a: newSide(A.ab, hp.a, { item: A.held, nfe: A.nfe }), b: newSide(B.ab, hp.b, { item: B.held, nfe: B.nfe }) }; // (and what each holds)
   const met = meet(ab.a, ab.b);
   // Mega Evolved: in with its own ability (Intimidate), then its Mega's (`megaAb`), as the games'.
   for (const [k, o] of [["a", "b"], ["b", "a"]]) {
@@ -80,7 +83,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = n
   const speed = (k) => speedOf(side[k].key, side[k]) * (st[k].status === "par" ? 0.5 : 1) * (st[k].stage.spe ?? 1) * speedMul(ab[k], weather);
   const other = (k) => (k === "a" ? "b" : "a");
   const over = () => hp.a <= 0 || hp.b <= 0;
-  for (let round = 0; round < SPAR_TURNS && !over(); round++) {
+  for (let round = 0; round < maxRounds && !over(); round++) {
     // Each picks its move, then the one with the quicker move (Ice Shard) or the faster goes first.
     // (One its target's ability makes nothing of, Levitate…, picked again: twice at most.)
     // (As the games' trainers: a move that knocks the other out now; a quick one first when slower.)

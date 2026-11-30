@@ -140,3 +140,24 @@ test("a chance of its own stat rising (Charge Beam) is rolled on the spar's rnd,
     sparTurns({ key: 25 }, { key: 143 }, () => 0.3, beam);
   } finally { Math.random = real; }
 });
+
+// Battle a friend (lan.js, winner stays): each side's starting health and the most rounds, as
+// options; the normal spar's call and behaviour as before.
+test("sparTurns options: starting health and the most rounds; without them, the same spar", async () => {
+  const { rng } = await import("../mods/pokemon-herd/lan.js");
+  const id = (m) => m;
+  for (let s = 1; s < 30; s++) {
+    assert.deepEqual(sparTurns({ key: 6 }, { key: 25 }, rng(s), id, null, {}), sparTurns({ key: 6 }, { key: 25 }, rng(s), id, null), "no options: as before");
+    const r = sparTurns({ key: 143 }, { key: 143 }, rng(s), id, null, { hp: { a: 0.3, b: 0.9 }, rounds: 50 });
+    // Fought till one is down (each starting low).
+    assert.ok(r.hp.a <= 0 || r.hp.b <= 0, `seed ${s}: one down (${r.hp.a}, ${r.hp.b})`);
+    const firstOnA = r.turns.find((t) => t.by === "b" && t.move);
+    if (firstOnA) assert.ok(firstOnA.hp <= 0.3 + 1e-9, "a starts at 0.3");
+  }
+  let long = 0;
+  for (let s = 1; s < 30; s++) if (sparTurns({ key: 213 }, { key: 213 }, rng(s), id, null, { rounds: 50 }).turns.length > SPAR_TURNS * 2) long++;
+  assert.ok(long > 0, "past SPAR_TURNS when asked (Shuckle against Shuckle)");
+  // At most `rounds`.
+  const capped = sparTurns({ key: 213 }, { key: 213 }, rng(3), id, null, { rounds: 1 });
+  assert.ok(capped.turns.length <= 2);
+});

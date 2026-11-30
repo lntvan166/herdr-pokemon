@@ -1,7 +1,7 @@
 // Battle a friend, the part that needs no network. Pure.
 // Two trainers each bring three of their Box; the machines swap one message each through a relay
-// (ntfy.sh, a room code as the topic) and each works out the same three rounds from the host's
-// seed. So nothing a stranger sends is trusted: a team is clamped (clampFighter) to what the game
+// (ntfy.sh, a room code as the topic) and each works out the same match (winner stays) from the
+// host's seed. So nothing a stranger sends is trusted: a team is clamped (clampFighter) to what the game
 // itself could have made, the same on both screens, and the dice are the seed's, never the machine's.
 import { sparTurns } from "./spar.js";
 import { MAX_HEARTS } from "./picks.js";
@@ -51,8 +51,10 @@ const clean = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u00
 export const trainerName = (v) => clean(v, NAME_MAX);
 const megaKind = (key) => /^\d+m([XY]?)$/.exec(String(key))?.[1];
 const walks = (d) => Number.isInteger(d) && WALKABLE.includes(d);
-// A key a fighter may have: a dex number, a form's key, or a Mega's ("6mX", "3m").
-const keyOk = (key) => (typeof key === "number" ? walks(key) : typeof key === "string" && (isFormKey(key) || (megaKind(key) !== undefined && walks(Number(key.split("m")[0])))));
+// A key a fighter may have: a dex number, a form's key, or a Mega's ("6mX", "3m"), a form or Mega
+// only one the mod's own static data has (base-stats.js FORM_BASE: the same on every machine, not
+// the Megas fetched at run time), so "25m" or "3mY" is no fighter on either screen.
+const keyOk = (key) => (typeof key === "number" ? walks(key) : isFormKey(key) && (megaKind(key) === undefined || walks(parseInt(key, 10))));
 const heldOk = (h) => typeof h === "string" && (Object.hasOwn(BATTLE_ITEMS, h) || Object.hasOwn(ITEMS, h));
 
 // One of yours as it fights and as it looks: `sideOf`'s fields (main.js) and what's needed to draw it.
@@ -122,12 +124,29 @@ export function decodeMsg(text) {
   return id ? { lan: 1, k: "guest", ver, name, team, id } : null;
 }
 
-// Three rounds, the host's i-th against the guest's i-th, the dice the seed's (so +i); the host is
-// side a; two rounds win it. Same inputs, same match, on both screens.
+// Winner stays. Each side's first comes out; each meeting is fought till one faints (at most
+// LAN_MAX_TURNS rounds: then the one with less health left goes, an exact tie the guest's). The
+// one that goes is followed by its side's next, fresh; the one that won stays with the health it
+// has left (only that: its status, stages and lock start again, its entry ability fires again, as
+// in the games). Both down at once: both go. The side out of its three first loses (out together:
+// the guest's counts as out first, the same fixed rule). Meeting i's dice are the seed's (+i), the
+// host side a. → { meetings: [{ h, g, result }] (h, g: each side's index; result: sparTurns' with
+// its winner as here), winner: "host"|"guest", left: the winner's still standing, 1–3 }.
+// Same inputs, same match, on both screens.
+export const LAN_MAX_TURNS = 50;
 export function lanMatch(hostTeam, guestTeam, seed) {
-  const rounds = hostTeam.map((h, i) => sparTurns(h.side, guestTeam[i].side, rng((seed + i) >>> 0), (m) => m, null));
-  const host = rounds.filter((r) => r.winner === "a").length;
-  return { rounds, winner: host >= 2 ? "host" : "guest", score: [host, rounds.length - host] };
+  const meetings = [];
+  let h = 0, g = 0, hpH = 1, hpG = 1;
+  for (let i = 0; h < hostTeam.length && g < guestTeam.length; i++) {
+    const r = sparTurns(hostTeam[h].side, guestTeam[g].side, rng((seed + i) >>> 0), (m) => m, null, { hp: { a: hpH, b: hpG }, rounds: LAN_MAX_TURNS });
+    const winner = r.hp.a > r.hp.b ? "a" : r.hp.b > r.hp.a ? "b" : "a";
+    meetings.push({ h, g, result: { ...r, winner } });
+    const stayHp = r.hp[winner];
+    if (winner === "a") { g++; hpG = 1; if (stayHp > 0) hpH = stayHp; else { h++; hpH = 1; } }
+    else { h++; hpH = 1; if (stayHp > 0) hpG = stayHp; else { g++; hpG = 1; } }
+  }
+  const hostWon = g >= guestTeam.length;
+  return { meetings, winner: hostWon ? "host" : "guest", left: hostWon ? Math.max(1, hostTeam.length - h) : guestTeam.length - g };
 }
 
 // Matches won and lost, by the other trainer's name: { [name]: { w, l } }.
@@ -157,13 +176,14 @@ export function lanErrorText(e) {
 }
 
 // The room as the strip says it: { text, act } (act: the word to click, or null), or null for none.
-// The code only once the host message is up: a friend typing it sooner finds no room.
-export function lanLine(room) {
+// The code only once the host message is up: a friend typing it sooner finds no room. `held.raid`:
+// a raid holds the match back (its boss has the middle of the strip).
+export function lanLine(room, held = {}) {
   switch (room?.phase) {
     case "open": return { text: room.posted ? `Waiting · ${room.code}` : "Opening room…", act: "Cancel" };
     case "joining": return { text: `Joining ${room.code}…`, act: null };
     case "error": return { text: String(room.error ?? ERROR_TEXT.RelayTimeout), act: "OK" };
-    case "matched": case "playing": return { text: `Battling ${room.opp?.name ?? "your friend"}…`, act: null };
+    case "matched": case "playing": return { text: room.phase === "matched" && held?.raid ? "Waiting for the raid…" : `Battling ${room.opp?.name ?? "your friend"}…`, act: null };
     case "done": return room.result ? { text: String(room.result), act: null } : null;
     default: return null;
   }
@@ -186,8 +206,8 @@ export function lanPick(look) {
 }
 
 // The match a room plays: both teams as the friend's screen has them (each through decodeMsg, yours
-// too), three rounds from the host's seed (the host side a), and how it went for you (`score`
-// yours first). null when it isn't a room to play.
+// too), winner stays from the host's seed (the host side a), and how it went for you (`won`, and
+// `left`: the winner's still standing). null when it isn't a room to play.
 export function lanPlay(room) {
   if (!room?.opp || (room.role !== "host" && room.role !== "guest") || !num(room.seed)) return null;
   const host = room.role === "host", seed = room.seed >>> 0;
@@ -195,7 +215,8 @@ export function lanPlay(room) {
   const mine = as(room.role, room.name, room.team), theirs = as(host ? "guest" : "host", room.opp.name, room.opp.team);
   if (!mine || !theirs) return null;
   const match = host ? lanMatch(mine, theirs, seed) : lanMatch(theirs, mine, seed);
-  return { mine, theirs, match, host, won: (match.winner === "host") === host, score: host ? match.score : [match.score[1], match.score[0]] };
+  return { mine, theirs, match, host, won: (match.winner === "host") === host, left: match.left };
 }
-// "You won 2–1 · vs Mai 5–3": the winner's score first, then your record with them.
-export const lanResultText = (play, opp, [w, l]) => `${play.won ? "You" : opp} won ${Math.max(...play.score)}–${Math.min(...play.score)} · vs ${opp} ${w}–${l}`;
+// "You won · 2 left · vs Mai 5–3" ("Mai swept 3–0 · …" with all three standing): who won, how
+// many of theirs were still standing, then your record with them (matches).
+export const lanResultText = (play, opp, [w, l]) => `${play.won ? "You" : opp} ${play.left >= 3 ? "swept 3–0" : `won · ${play.left} left`} · vs ${opp} ${w}–${l}`;

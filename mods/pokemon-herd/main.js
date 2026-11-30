@@ -1702,14 +1702,27 @@ export default class PokemonHerd extends View {
   // listened to, not posted twice), and said lost once it can't.
   lanRoom(now, cx) {
     const room = shared(LAN_KEY), run = this.lanRun;
-    if (run && room?.code !== run.code) { run.signal.aborted = true; this.lanRun = null; }
+    // The room gone (Cancel: an open one posts its cancel), or this copy no longer the one that
+    // counts (handed over: no cancel, the new leader takes it up): its run stops, no second poller.
+    if (run && (room?.code !== run.code || !this.leader)) { run.signal.handoff = room?.code === run.code; run.signal.aborted = true; this.lanRun = null; }
     if (!room || !this.leader) return;
-    // The result said long enough: done with. (One that never played out, after ten minutes too.)
-    if ((room.phase === "done" && now - (room.doneAt ?? 0) > LAN_SAY_MS) || (room.phase === "playing" && now - (room.playAt ?? 0) > LAN_ROOM_MS)
-      || (room.phase === "matched" && now - (room.matchedAt ?? room.at ?? 0) > LAN_ROOM_MS)) { setShared(LAN_KEY, null); return; } // (and one matched that never got a free strip)
+    // The result said long enough: done with.
+    if (room.phase === "done" && now - (room.doneAt ?? 0) > LAN_SAY_MS) { setShared(LAN_KEY, null); return; }
+    // A match that never got a free strip (a raid held it ten minutes) or never finished playing:
+    // its result is known all the same (and the friend's screen played it), so it's finished here
+    // without the show, the record written once.
+    if ((room.phase === "playing" && now - (room.playAt ?? 0) > LAN_ROOM_MS) || (room.phase === "matched" && now - (room.matchedAt ?? room.at ?? 0) > LAN_ROOM_MS)) {
+      const play = lanPlay(room);
+      if (play) this.lanFinish(room, play, now); else setShared(LAN_KEY, null);
+      return;
+    }
     const host = room.phase === "open", code = room.code;
     if ((!host && room.phase !== "joining") || this.lanRun) return;
-    if (!(now - room.at <= (host ? LAN_ROOM_MS : LAN_STEP_MS))) { this.lanSet(code, { phase: "error", error: host ? LAN_NOBODY : lanErrorText(new RelayTimeout()) }); return; }
+    // A guest message already posted before a reload: the host has it and plays, so this side is
+    // in (its host message kept with the room), whatever the clock says.
+    if (!host && room.posted && room.opp && Number.isFinite(room.seed)) { this.lanSet(code, { phase: "matched", matchedAt: Date.now() }); return; }
+    // (One being posted when the reload came: asked again as the same guest, the ten minutes a room lasts.)
+    if (!(now - room.at <= (host || room.posting ? LAN_ROOM_MS : LAN_STEP_MS))) { this.lanSet(code, { phase: "error", error: host ? LAN_NOBODY : lanErrorText(new RelayTimeout()) }); return; }
     const signal = { aborted: false };
     this.lanRun = { code, signal };
     cx.spawn(async (cx) => {
@@ -1721,17 +1734,34 @@ export default class PokemonHerd extends View {
             (st) => { if (st === "waiting" && !signal.aborted) { this.lanSet(code, { posted: true }); cx.notify(); } });
           this.lanSet(code, { phase: "matched", matchedAt: Date.now(), opp: { name: guest.name, team: guest.team } });
         } else {
-          // joinRoom keeps no clock of its own: given up LAN_STEP_MS after it was asked for.
-          const late = cx.sleep(Math.max(0, room.at + LAN_STEP_MS - Date.now())).then(() => { throw new RelayTimeout(); });
+          // joinRoom keeps no clock of its own: given up LAN_STEP_MS after it was asked for, unless
+          // its guest message is on its way or posted (the host may be playing it: this side waits
+          // for joinRoom, which is bounded, to say).
+          let committed = !!room.posting;
+          const late = { aborted: false };
+          const deadline = cx.sleep(Math.max(0, room.at + LAN_STEP_MS - Date.now())).then(() => {
+            if (committed) return new Promise(() => {});
+            late.aborted = true;
+            throw new RelayTimeout();
+          });
+          deadline.catch(() => {}); // (lost to joinRoom: nobody waits on it)
           // Its guest id kept with the room first: a run again (a reload, another strip counting) is
           // the same guest, and finds its own message ours, not the room taken.
           const was = shared(LAN_KEY), id = (was?.code === code && typeof was.id === "string" && was.id) || Math.random().toString(36).slice(2, 12);
           this.lanSet(code, { id });
-          const { host: h } = await Promise.race([joinRoom(relay, { code, name, team, ver: VERSION, id }), late]);
+          // Given up: its deadline past, this run stopped, or the room cancelled (the Box) since: read
+          // right before posting, so nothing is posted for a room this side has dropped.
+          const sig = { get aborted() { return signal.aborted || late.aborted || shared(LAN_KEY)?.code !== code; } };
+          // (Kept even if this run was stopped meanwhile: lanSet writes only while the room is this one.)
+          const said = (st, h) => {
+            if (st === "posting") { committed = true; this.lanSet(code, { posting: true }); }
+            if (st === "posted") { committed = true; this.lanSet(code, { posted: true, seed: h.seed, opp: { name: h.name, team: h.team } }); }
+          };
+          const { host: h } = await Promise.race([joinRoom(relay, { code, name, team, ver: VERSION, id, signal: sig }, said), deadline]);
           this.lanSet(code, { phase: "matched", matchedAt: Date.now(), seed: h.seed, opp: { name: h.name, team: h.team } });
         }
       } catch (e) {
-        if (!signal.aborted) this.lanSet(code, { phase: "error", error: host && e?.name === "RelayTimeout" ? LAN_NOBODY : lanErrorText(e) });
+        if (!signal.aborted) this.lanSet(code, { phase: "error", error: host && e?.name === "RelayTimeout" && shared(LAN_KEY)?.posted ? LAN_NOBODY : lanErrorText(e) });
       } finally {
         if (this.lanRun?.signal === signal) this.lanRun = null;
       }
@@ -1749,6 +1779,13 @@ export default class PokemonHerd extends View {
     if (this.lanRun) { this.lanRun.signal.aborted = true; this.lanRun = null; }
     setShared(LAN_KEY, null);
   }
+  // The match over (played out, or finished without the show): the record (once: the room is
+  // "done" after) and the result said.
+  lanFinish(room, play, now) {
+    const opp = room.opp.name, recs = withLanResult(shared(LAN_RECORDS_KEY), opp, play.won);
+    setShared(LAN_RECORDS_KEY, recs);
+    setShared(LAN_KEY, { ...room, phase: "done", doneAt: now, result: lanResultText(play, opp, lanRecordOf(recs, opp)) });
+  }
   // The six drawn with the agents while a friend's battle is on: { address, status, lanTag }.
   lanAgents() {
     const s = this.lanShown;
@@ -1757,8 +1794,10 @@ export default class PokemonHerd extends View {
 
   // The match on this strip. Each copy plays it; the counting one moves the room on and keeps the
   // record (once). Once the strip is free (no visitor, no other battle) and their sprites are in,
-  // both teams walk in, yours from the left; three rounds one after another, each pair meeting in
-  // the middle for a spar's battle (duelOn, its turns lanPlay's); the result; and they walk off.
+  // both teams walk in, yours from the left; then winner stays (lanPlay's meetings): each side's
+  // first meet in the middle for a spar's battle (duelOn); the one that faints walks back to its
+  // place and its side's next walks in to the one that won, which stays where it stands, its
+  // health bar carrying on; the result; and they walk off.
   // Their mons live in this.mons as the agents' do (`live` keeps them). → whether to redraw.
   lanShow(now, cx, duelOn, live) {
     const room = shared(LAN_KEY);
@@ -1777,6 +1816,15 @@ export default class PokemonHerd extends View {
       }
       s = this.lanShown = { code: room.code, play, picks, tags, step: "load", at: now, i: 0, next: 0 };
     }
+    // Meeting i's two on this screen (yours, theirs), and each one's health as it comes in.
+    const meeting = s.play.match.meetings[s.i];
+    const [mi, ti] = meeting ? (s.play.host ? [meeting.h, meeting.g] : [meeting.g, meeting.h]) : [0, 0];
+    const [me, them] = [`lan:me:${mi}`, `lan:them:${ti}`];
+    const prev = s.play.match.meetings[s.i - 1];
+    // Who stays from the meeting before (its winner, still standing): "me", "them" or null.
+    const hostStays = !!prev && !!meeting && prev.h === meeting.h, guestStays = !!prev && !!meeting && prev.g === meeting.g;
+    const stays = hostStays ? (s.play.host ? "me" : "them") : guestStays ? (s.play.host ? "them" : "me") : null;
+    const hpIn = (k) => (stays === k ? prev.result.hp[(k === "me") === s.play.host ? "a" : "b"] : 1);
     const addrs = Object.keys(s.picks), hi = Math.max(EDGE, this.width - EDGE), mid = this.width / 2;
     if (!["load", "gone"].includes(s.step)) {
       if (addrs.some((k) => !this.mons[k])) { s.step = "gone"; return true; }
@@ -1801,7 +1849,6 @@ export default class PokemonHerd extends View {
         if (m.react) changed = true;
       }
     }
-    const [me, them] = [`lan:me:${s.i}`, `lan:them:${s.i}`];
     switch (s.step) {
       case "load": {
         for (const p of Object.values(s.picks)) { this.want(p, cx); if (p.mega === "on") this.want(p, cx, true); }
@@ -1811,10 +1858,13 @@ export default class PokemonHerd extends View {
         }));
         if (room.phase === "matched") {
           // (A raid's egg or battle counts: between strikes no agent is mid-battle, but its boss holds the middle.)
-          const busy = !!this.visitor || ["egg", "battle"].includes(raidPhase(loadRaid(shared(RAID_KEY)), now)) || Object.entries(this.mons).some(([k, m]) => !k.startsWith("lan:") && m.battleUntil > now);
+          const raid = ["egg", "battle"].includes(raidPhase(loadRaid(shared(RAID_KEY)), now));
+          if (raid !== !!this.lanRaidHeld) { this.lanRaidHeld = raid; changed = true; } // ("Waiting for the raid…" on the strip meanwhile)
+          const busy = !!this.visitor || raid || Object.entries(this.mons).some(([k, m]) => !k.startsWith("lan:") && m.battleUntil > now);
           if (this.leader && ready && !busy) setShared(LAN_KEY, { ...room, phase: "playing", playAt: now });
-          return false;
+          return changed;
         }
+        this.lanRaidHeld = false;
         if (!ready) return false;
         for (const k of addrs) {
           const x = mine(k) ? -OFF : this.width + OFF;
@@ -1827,36 +1877,39 @@ export default class PokemonHerd extends View {
         return true;
       }
       case "in": if (still()) { s.step = "walk"; s.next = now + LAN_PAUSE_MS; } break;
-      // The i-th of each meets in the middle, as far apart as their moves need.
+      // The two meet in the middle, as far apart as their moves need; the one that won the meeting
+      // before stays where it stands, and the new one walks up to it.
       case "walk": if (now >= s.next) {
         const gap = fightGap(this.drawnWidth(s.picks[me], "idle"), this.drawnWidth(s.picks[them], "idle"));
-        walk(me, mid - gap / 2);
-        walk(them, mid + gap / 2);
+        if (stays === "me") walk(them, clamp(this.mons[me].x + gap, EDGE, hi));
+        else if (stays === "them") walk(me, clamp(this.mons[them].x - gap, EDGE, hi));
+        else { walk(me, mid - gap / 2); walk(them, mid + gap / 2); }
         s.step = "meet";
         changed = true;
       } break;
-      // The host's is side a (both screens play the same turns).
+      // The host's is side a (both screens play the same turns); the one staying with the health it had left.
       case "meet": if (still()) {
         const [a, b] = s.play.host ? [me, them] : [them, me];
-        const [fa, fb] = s.play.host ? [s.play.mine[s.i], s.play.theirs[s.i]] : [s.play.theirs[s.i], s.play.mine[s.i]];
-        duelOn(this.mons[a], this.mons[b], s.picks[a], s.picks[b], fa.side.key, fb.side.key, s.play.match.rounds[s.i], "idle", "idle");
+        const [fa, fb] = s.play.host ? [s.play.mine[mi], s.play.theirs[ti]] : [s.play.theirs[ti], s.play.mine[mi]];
+        for (const k of [a, b]) delete this.mons[k].sparWin; // ("won!" this meeting's only)
+        duelOn(this.mons[a], this.mons[b], s.picks[a], s.picks[b], fa.side.key, fb.side.key, meeting.result, "idle", "idle", { a: hpIn(s.play.host ? "me" : "them"), b: hpIn(s.play.host ? "them" : "me") });
         s.next = Math.max(this.mons[a].react.until, this.mons[b].react.until) + LAN_PAUSE_MS;
         s.step = "fight";
         changed = true;
       } break;
+      // The one that fainted walks back to its place (both, down together); the last meeting over, all.
       case "fight": if (now >= s.next) {
-        walk(me, home(me));
-        walk(them, home(them));
+        const r = meeting.result, w = r.winner === "a" ? (s.play.host ? me : them) : (s.play.host ? them : me);
         s.i++;
-        s.step = s.i < s.play.match.rounds.length ? "back" : "end";
+        const last = s.i >= s.play.match.meetings.length;
+        for (const k of [me, them]) if (last || k !== w || r.hp[r.winner] <= 0) walk(k, home(k));
+        s.step = last ? "end" : "back";
         changed = true;
       } break;
       case "back": if (still()) { s.step = "walk"; s.next = now + LAN_PAUSE_MS; } break;
       case "end": if (still()) {
         if (this.leader && room.phase === "playing") {
-          const opp = room.opp.name, recs = withLanResult(shared(LAN_RECORDS_KEY), opp, s.play.won);
-          setShared(LAN_RECORDS_KEY, recs);
-          setShared(LAN_KEY, { ...room, phase: "done", doneAt: now, result: lanResultText(s.play, opp, lanRecordOf(recs, opp)) });
+          this.lanFinish(room, s.play, now);
           changed = true;
         } else if (room.phase === "done") {
           for (const k of addrs) walk(k, mine(k) ? -OFF : this.width + OFF);
@@ -4019,8 +4072,9 @@ export default class PokemonHerd extends View {
     // A real battle played on the strip (react.js duel): `result` is spar.js's (sparTurns), side a
     // m1's; p1, p2 the picks drawn, k1, k2 the keys they fight as. A spar between agents and a
     // friend's battle (lanShow) both. Each one's moves, health and the game's words over it; the
-    // winner's "won!" (a spar adds the pair's record). → { spots, wm }.
-    const duelOn = (m1, m2, p1, p2, k1, k2, result, st1 = "working", st2 = "working") => {
+    // winner's "won!" (a spar adds the pair's record). `hp0` { a, b }: each one's health as it
+    // comes in (a friend's battle: the one that stays carries on from what it had left). → { spots, wm }.
+    const duelOn = (m1, m2, p1, p2, k1, k2, result, st1 = "working", st2 = "working", hp0 = { a: 1, b: 1 }) => {
       const { spots, at, wait } = squareUp(m1, m2, p1, p2, st1, st2);
       const side = (p, st) => { const meta = this.spriteFor(p, st); return { has: hasOf(meta), msOf: msFor(meta), icon: TYPE_ICON[typeOf(p?.dex)] ?? "⭐" }; };
       for (const tn of result.turns) if (tn.move) { tn.move.blue = (tn.by === "a" ? k1 : k2) === "6mX"; if (tn.abil) { const pro = tn.abil.find((x) => PRO_KEY.test(x)); if (pro) tn.move.pro = sayName(pro); tn.move.abil = tn.abil.filter((x) => !PRO_KEY.test(x)).map(sayName).filter(Boolean); } } // (Protean: with its move's name, over it, not with its blow over the other) // Mega Charizard X's blue fire (a turn it lost has no move); the abilities on its hit
@@ -4038,8 +4092,8 @@ export default class PokemonHerd extends View {
           (m.blows ??= []).push({ at: st.at, dir: m.react.face === "r" ? -1 : 1, p: mv.ultimate || mv.crit ? Math.max(0.85, power(eff)) : power(eff), kb: knockMul(theirs?.size, mine?.size),
             style: moveStyle(mv.type, mv.blue), word: withAbil(blowWord(eff, mv.crit), mv.abil), num: damageText(st.dmg, eff), type: mv.type, name: mv.name, miss: mv.miss, physical: mv.physical });
         }
-        // Its health through the battle: full, then what each blow (or its burn) leaves it.
-        m.sparHp = { until: m.react.until, steps: m.react.seq.filter((st) => st.hp !== undefined).map((st) => ({ at: st.at, hp: st.hp })) };
+        // Its health through the battle: full (or what it came in with), then what each blow (or its burn) leaves it.
+        m.sparHp = { until: m.react.until, start: m === m1 ? hp0.a : hp0.b, steps: m.react.seq.filter((st) => st.hp !== undefined).map((st) => ({ at: st.at, hp: st.hp })) };
         // The game's words over it: "It's paralyzed!", "It flinched!", "Hurt by its burn!".
         m.sparNotes = m.react.seq.filter((st) => st.note).map((st) => ({ at: st.at, until: st.until, text: NOTE_TEXT[st.note[0]][st.note[1]], color: STATUS_COLOR[st.note[1]] ?? "#ffffff" }));
         const en = entryNames[m === m1 ? "a" : "b"];
@@ -5697,8 +5751,8 @@ export default class PokemonHerd extends View {
           // Sparring: its health in the battle (full, then what each blow leaves it), drained white.
           .when(!!m.sparHp && now < m.sparHp.until, (el) => {
             const done = m.sparHp.steps.filter((st) => now >= st.at);
-            const cur = done.at(-1), prev = done.at(-2)?.hp ?? 1;
-            return el.child(healthBar(SLOT_MID, headY - 6, cur?.hp ?? 1, cur ? this.lostOf(`spar-${a.address}`, { prev, at: cur.at }, now) : null));
+            const cur = done.at(-1), prev = done.at(-2)?.hp ?? m.sparHp.start ?? 1;
+            return el.child(healthBar(SLOT_MID, headY - 6, cur?.hp ?? m.sparHp.start ?? 1, cur ? this.lostOf(`spar-${a.address}`, { prev, at: cur.at }, now) : null));
           });
       } else {
         // Loading (or no ImageMagick): a little Poké Ball waits in its place.
@@ -5914,7 +5968,7 @@ export default class PokemonHerd extends View {
     }
     // A friend's battle: its line, top middle (waiting with the code, joining, what went wrong, the
     // result). Cancel closes the room; OK forgets what went wrong.
-    const lanSays = lanLine(shared(LAN_KEY));
+    const lanSays = lanLine(shared(LAN_KEY), { raid: !!this.lanRaidHeld });
     if (lanSays) {
       const act = lanSays.act;
       root.child(h_flex().absolute().top(4).left(0).w(this.width).justify_center()
@@ -7123,11 +7177,11 @@ export default class PokemonHerd extends View {
         this.lanError = null;
       };
       const say = !busy ? null
-        : room.phase === "open" ? "Room open: send your friend its code. Waiting for them…"
+        : room.phase === "open" ? (room.posted ? "Room open: send your friend its code. Waiting for them…" : "Opening room…")
         : room.phase === "joining" ? `Joining ${room.code}…`
         : `Battling ${room.opp?.name ?? "your friend"}…`;
       return v_flex().gap(8)
-        .child(div().text_size(12).text_color(t.dim).child("Three of yours against a friend's three, one round each, in the order you pick them. Open a room and send its code, or join theirs."))
+        .child(div().text_size(12).text_color(t.dim).child("Three of yours against a friend's three, in the order you pick them. Each meeting's winner stays, with the health it has left, till one side has nobody left. Open a room and send its code, or join theirs."))
         .child(h_flex().gap(6).flex_wrap().items_center()
           .when(!lanOrder.length, (el) => el.child(div().text_size(12).text_color(t.muted).child("Click three in the Box above.")))
           .children(lanOrder.map((s, i) => {
@@ -7145,12 +7199,23 @@ export default class PokemonHerd extends View {
           })))
         .when(busy, (el) => el.child(h_flex().gap(8).items_center().flex_wrap()
           .child(div().text_size(12.5).text_color(t.foreground).child(say))
-          .when(room.role === "host", (e2) => e2
+          // The code only once the room is up: a friend typing it sooner finds no room.
+          .when(room.role === "host" && !!room.posted, (e2) => e2
             .child(div().text_size(16).font_bold().text_color(t.foreground).child(room.code))
             .child(div().id("lan-copy").h(24).px(10).rounded_full().flex().items_center().text_size(11.5).border_1().border_color(t.border).text_color(t.foreground)
               .cursor_pointer().hover((st) => st.bg(t.hover))
               .on_click((_e, cx) => { cx.write_to_clipboard(room.code); this.lanCopied = room.code; cx.notify(); })
-              .child(this.lanCopied === room.code ? "Copied" : "Copy code")))))
+              .child(this.lanCopied === room.code ? "Copied" : "Copy code")))
+          // Cancel here too (with no strip showing, nothing else could): while it's opening or
+          // joining, not once a guest message may be on its way (the friend may be playing it).
+          .when(room.phase === "open" || (room.phase === "joining" && !room.posting), (e2) => e2.child(chip("lan-box-cancel", "Cancel", false, () => {
+            const live = shared(LAN_KEY); // (as it is now: not once its guest message is on its way)
+            if (live?.code === room.code && (live.phase === "open" || (live.phase === "joining" && !live.posting))) this.lanDrop();
+          })))))
+        // What went wrong (the strip says it too), and OK to clear it.
+        .when(room?.phase === "error", (el) => el.child(h_flex().gap(8).items_center().flex_wrap()
+          .child(div().text_size(12.5).text_color(t.blocked).child(String(room.error ?? "")))
+          .child(chip("lan-box-ok", "OK", false, () => this.lanDrop()))))
         .when(!busy, (el) => el
           .child(h_flex().gap(6).items_center()
             .when(naming, (e2) => e2.child(Input.new(this.lanNameInput).w(180).h(26).px(8).rounded(6).border_1().border_color(name ? t.border : t.accent).bg(t.background).text_size(12).text_color(t.foreground)))

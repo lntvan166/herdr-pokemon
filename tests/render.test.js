@@ -248,10 +248,13 @@ test("the Bag's Box tab: battle a friend picks three, a name, and opens or joins
   }
   assert.match(String(room.team[v.lanPicks.indexOf(megaSlot)].side.key), /^\d+m[XY]?$/, "the Mega asked for");
   assert.equal(room.team[v.lanPicks.indexOf(plain)].side.key, all[plain].dex);
-  // A room in progress: said, and no second one opened; its code copied.
+  // A room in progress: said, and no second one opened; its code (once it's up) copied.
   for (const k of Object.keys(K.handlers)) delete K.handlers[k];
   v.render(cx);
   assert.equal(K.handlers["lan-open:on_click"], undefined, "a room open: no second");
+  assert.equal(K.handlers["lan-copy:on_click"], undefined, "no code before it's up");
+  H.store.set(LAN, { ...H.store.get(LAN), posted: true });
+  v.render(cx);
   let copied = null;
   click("lan-copy:on_click", {}, { ...cx, write_to_clipboard: (s) => { copied = s; } });
   assert.equal(copied, room.code);
@@ -329,7 +332,7 @@ const ME = (i) => `lan:me:${i}`, THEM = (i) => `lan:them:${i}`;
 // Ticks on, a quarter second at a time, till `done` (each tick as the strip's timer does).
 function playOn(st, acx, clock, done, n = 4000) { for (let i = 0; i < n && !done(); i++) { clock.add(250); st.tick(acx); } }
 
-test("battle a friend on the strip: the room waits there, a friend joins, three rounds as spars, the result and the record once", async () => {
+test("battle a friend on the strip: the room waits there, a friend joins, winner stays as spars, the result and the record once", async () => {
   const lan = await import("../mods/pokemon-herd/lan.js"), R = await import("../mods/pokemon-herd/lan-relay.js");
   seed();
   const w = await lanWorld(), clock = lanClock();
@@ -354,30 +357,44 @@ test("battle a friend on the strip: the room waits there, a friend joins, three 
     assert.ok(play, "a match to play");
     // No wild one comes while it's on.
     st.visitAt = 0;
-    let six = false, visitor = false, done = null, fought = 0;
+    let six = false, visitor = false, done = false;
+    const seen = [], carried = [], stood = [];
     playOn(st, acx, clock, () => {
-      const r = H.store.get(LAN);
+      const r = H.store.get(LAN), s = st.lanShown;
       if (["matched", "playing"].includes(r?.phase) && st.visitor) visitor = true;
       if (!six && [0, 1, 2].every((i) => st.mons[ME(i)] && st.mons[THEM(i)])) {
         six = true;
         assert.match(drawn(st), /Battling Mai…/);
         for (let i = 0; i < 3; i++) assert.ok(st.mons[ME(i)].x < st.mons[THEM(i)].x, "yours on the left");
       }
-      fought = Math.max(fought, [0, 1, 2].filter((i) => st.mons[ME(i)]?.react?.seq?.length).length);
-      if (r?.phase === "done" && !done) done = [0, 1, 2].map((i) => [!!st.mons[ME(i)]?.sparWin, !!st.mons[THEM(i)]?.sparWin]);
-      return !!done;
+      // Each meeting as it's fought: which two, who won it ("won!"), the health each came in with.
+      if (s?.step === "fight" && seen.length === s.i) {
+        const m = play.match.meetings[s.i], [me, them] = [ME(m.h), THEM(m.g)];
+        seen.push({ h: m.h, g: m.g, won: [!!st.mons[me].sparWin, !!st.mons[them].sparWin] });
+        carried.push([st.mons[me].sparHp.start, st.mons[them].sparHp.start]);
+        stood.push([st.mons[me].x, st.mons[them].x]);
+      }
+      if (r?.phase === "done") done = true;
+      return done;
     });
     assert.ok(six, "all six on the strip");
     assert.equal(visitor, false, "no visitor meanwhile");
     assert.ok(done, `done (phase ${H.store.get(LAN)?.phase})`);
-    assert.ok(fought >= 1, "rounds fought");
-    // Each round won by the one lanMatch says (the host, you, side a).
-    assert.deepEqual(done, play.match.rounds.map((r) => [r.winner === "a", r.winner === "b"]));
+    // Every meeting lanMatch says (you the host, side a), each won by the one it says.
+    assert.deepEqual(seen, play.match.meetings.map((m) => ({ h: m.h, g: m.g, won: [m.result.winner === "a", m.result.winner === "b"] })));
+    // The one that stays: where it stood, with the health it had left.
+    for (let i = 1; i < seen.length; i++) {
+      const p = play.match.meetings[i - 1], q = play.match.meetings[i];
+      if (p.h === q.h) { assert.equal(carried[i][0], p.result.hp.a, `meeting ${i}: yours carried on`); assert.equal(stood[i][0], stood[i - 1][0], "where it stood"); }
+      else assert.equal(carried[i][0], 1);
+      if (p.g === q.g) { assert.equal(carried[i][1], p.result.hp.b, `meeting ${i}: theirs carried on`); assert.equal(stood[i][1], stood[i - 1][1], "where it stood"); }
+      else assert.equal(carried[i][1], 1);
+    }
     const rec = { Mai: { w: play.won ? 1 : 0, l: play.won ? 0 : 1 } };
     assert.deepEqual(H.store.get(LAN_RECS), rec);
     const said = lan.lanResultText(play, "Mai", [rec.Mai.w, rec.Mai.l]);
     assert.equal(H.store.get(LAN).result, said);
-    assert.match(said, play.won ? /^You won 2–[01] · vs Mai 1–0$/ : /^Mai won 2–[01] · vs Mai 0–1$/);
+    assert.match(said, play.won ? /^You (won · [12] left|swept 3–0) · vs Mai 1–0$/ : /^Mai (won · [12] left|swept 3–0) · vs Mai 0–1$/);
     assert.ok(drawn(st).includes(said));
     // The words go, the room with them, the six walk off; the record written once.
     playOn(st, acx, clock, () => !H.store.get(LAN) && !Object.keys(st.mons).some((k) => k.startsWith("lan:")));
@@ -508,8 +525,9 @@ test("battle a friend on the strip: a join a reload cut short is taken up again 
 });
 
 // A raid on (its egg, or its boss): no match starts (the boss holds the middle), no egg is laid
-// while a match waits or plays; a match that never got a free strip is dropped after ten minutes.
-test("battle a friend on the strip: a raid holds it back and lays no egg meanwhile; matched, never played, dropped", async () => {
+// while a match waits or plays; a match that never got a free strip is finished after ten minutes
+// without the show (the friend's screen played it): the record written, the result said.
+test("battle a friend on the strip: a raid holds it back and lays no egg meanwhile; held past ten minutes, still recorded", async () => {
   const lan = await import("../mods/pokemon-herd/lan.js"), ev = await import("../mods/pokemon-herd/events.js");
   const RAID = `${ids.MOD}-raid`;
   seed();
@@ -526,6 +544,7 @@ test("battle a friend on the strip: a raid holds it back and lays no egg meanwhi
     const st = lanStrip(), acx = lanCx();
     for (let i = 0; i < 40; i++) { clock.add(250); st.tick(acx); }
     assert.equal(H.store.get(LAN).phase, "matched", "a raid's egg: it waits");
+    assert.match(drawn(st), /Waiting for the raid…/);
     H.store.delete(RAID);
     st.raidEgg(lan.LAN_STEP_MS, ev.RAID_WORK + 1, Date.now());
     assert.equal(H.store.get(RAID), undefined, "no egg laid while it waits");
@@ -535,8 +554,19 @@ test("battle a friend on the strip: a raid holds it back and lays no egg meanwhi
     H.store.set(LAN, null);
     st.raidEgg(ev.RAID_WORK - 1, ev.RAID_WORK + 1, Date.now());
     assert.ok(H.store.get(RAID), "an egg, with no match on");
-    // Matched, the strip never free: dropped after LAN_ROOM_MS (the Box can open another).
+    // Matched, a raid holding it the whole ten minutes: finished all the same, recorded once.
+    H.store.set(RAID, ev.newRaid(Date.now(), Math.random, { caught: new Set(), agents: 3, day: "d", eggs: 0 }));
     H.store.set(LAN, { ...room, matchedAt: Date.now() - lan.LAN_ROOM_MS - 1000 });
+    st.tick(acx);
+    const play = lan.lanPlay(room), rec = { Mai: { w: play.won ? 1 : 0, l: play.won ? 0 : 1 } };
+    assert.equal(H.store.get(LAN)?.phase, "done");
+    assert.deepEqual(H.store.get(LAN_RECS), rec);
+    assert.equal(H.store.get(LAN).result, lan.lanResultText(play, "Mai", [rec.Mai.w, rec.Mai.l]));
+    assert.ok(drawn(st).includes(H.store.get(LAN).result), "said on the strip");
+    for (let i = 0; i < 4; i++) { clock.add(250); st.tick(acx); }
+    assert.deepEqual(H.store.get(LAN_RECS), rec, "counted once");
+    // Said long enough: gone (the Box can open another).
+    clock.add(lan.LAN_SAY_MS + 1000);
     st.tick(acx);
     assert.equal(H.store.get(LAN) ?? null, null);
   } finally { clock.restore(); lanStop(); }
@@ -559,6 +589,98 @@ test("battle a friend on the strip: Cancel closes the room (a cancel on the rela
     await settle(() => false, 50);
     assert.equal(H.store.get(LAN) ?? null, null, "no error written for it");
   } finally { lanStop(); }
+});
+
+// A guest message posted, then a reload long past the join's 30 s: the host has it and plays, so
+// this side is in too (the host's message kept with the room), not "Lost touch".
+test("battle a friend on the strip: a guest message posted before a reload long after: matched, not an error", async () => {
+  seed();
+  await lanWorld({ hang: true }); // (no answer from the relay: what was kept is enough)
+  try {
+    const team = await lanTeam([6, 37, 133]), opp = await lanTeam([9, 25, 448]);
+    H.store.set(LAN, { role: "guest", code: "HJK2M3", name: "Mai", team, at: Date.now() - 60000, phase: "joining", id: "g7", posting: true, posted: true, seed: 7, opp: { name: "Ash", team: opp } });
+    const st = lanStrip(), acx = lanCx();
+    st.tick(acx);
+    await settle(() => H.store.get(LAN).phase !== "joining", 50);
+    assert.ok(["matched", "playing"].includes(H.store.get(LAN).phase), JSON.stringify(H.store.get(LAN).error ?? H.store.get(LAN).phase));
+    assert.equal(H.store.get(LAN).seed, 7);
+    assert.equal(H.store.get(LAN).opp.name, "Ash");
+  } finally { lanStop(); }
+});
+
+// The join's deadline past before it posts: nothing posted (else the host would play a match this
+// side calls lost); and the guest message kept with the room once it is.
+test("battle a friend on the strip: a join past its deadline posts nothing; one posted is kept", async () => {
+  seed();
+  const w = await lanWorld();
+  try {
+    const team = await lanTeam([6, 37, 133]);
+    await w.relay.publish("pkmn-lan-hjk2m3", { lan: 1, k: "host", ver: ids.VERSION, at: 0, name: "Ash", team, seed: 7 });
+    H.store.set(LAN, { role: "guest", code: "HJK2M3", name: "Mai", team, at: Date.now(), phase: "joining" });
+    const st = lanStrip();
+    st.tick(lanCx(() => Promise.resolve())); // (its deadline at once)
+    await settle(() => H.store.get(LAN).phase !== "joining");
+    await settle(() => false, 50);
+    assert.equal(H.store.get(LAN).phase, "error");
+    assert.deepEqual(w.msgs("HJK2M3").map((m) => m.k), ["host"], "no guest message after its deadline");
+    // In time: posted, and kept so (a reload after resumes it as matched).
+    H.store.set(LAN, { role: "guest", code: "HJK2M3", name: "Mai", team, at: Date.now(), phase: "joining" });
+    st.tick(lanCx());
+    await settle(() => H.store.get(LAN).phase !== "joining");
+    assert.ok(["matched", "playing"].includes(H.store.get(LAN).phase), H.store.get(LAN).phase);
+    assert.equal(H.store.get(LAN).posted, true);
+  } finally { lanStop(); }
+});
+
+// The strip that counts handed over (its window hidden, another shown): its run stops (no two
+// polling), the room still open (no cancel), and the new one takes it up.
+test("battle a friend on the strip: handed to another copy, the room's run moves with it, no cancel", async () => {
+  const R = await import("../mods/pokemon-herd/lan-relay.js");
+  seed();
+  const w = await lanWorld();
+  try {
+    H.store.set(LAN, { role: "host", code: "K7F2QX", name: "Ash", team: await lanTeam([6, 37, 133]), at: Date.now(), seed: 42, phase: "open" });
+    const a = lanStrip(), b = lanStrip(), acx = lanCx();
+    a.tick(acx);
+    b.tick(acx);
+    assert.ok(a.leader && !b.leader);
+    await settle(() => H.store.get(LAN).posted);
+    const run = a.lanRun;
+    assert.ok(run, "a runs it");
+    a.sized = false; // (hidden)
+    a.tick(acx);
+    assert.equal(a.leader, false);
+    assert.equal(a.lanRun, null, "its run stopped");
+    assert.ok(run.signal.aborted);
+    b.tick(acx);
+    assert.ok(b.leader && b.lanRun, "b takes it up");
+    await settle(() => false, 50);
+    assert.deepEqual(w.msgs("K7F2QX").map((m) => m.k), ["host"], "still open: no cancel, not posted twice");
+    await R.joinRoom(w.relay, { code: "K7F2QX", name: "Mai", team: await lanTeam([9, 25, 448]), ver: ids.VERSION, id: "g1" });
+    await settle(() => H.store.get(LAN).phase === "matched");
+    assert.equal(H.store.get(LAN).opp.name, "Mai");
+  } finally { lanStop(); }
+});
+
+// The Box while a room is on: the code only once it's up, Cancel there too (no strip may be
+// running it), and what went wrong said with OK.
+test("battle a friend in the Box: the code once the room is up, Cancel, and an error with OK", async () => {
+  seed();
+  const team = await lanTeam([6, 37, 133]);
+  const box = () => { const w = view({ bag: true, tab: "box" }); w.render(cx); click("box-lan:on_click"); return w; };
+  const text = (w) => { K.texts.length = 0; w.render(cx); return K.texts.join("\n"); };
+  H.store.set(LAN, { role: "host", code: "K7F2QX", name: "Ash", team, at: Date.now(), seed: 42, phase: "open" });
+  let w = box();
+  assert.ok(!text(w).includes("K7F2QX"), "no code before it's up");
+  H.store.set(LAN, { ...H.store.get(LAN), posted: true });
+  assert.ok(text(w).includes("K7F2QX"), "the code once it's up");
+  click("lan-box-cancel:on_click");
+  assert.equal(H.store.get(LAN) ?? null, null, "Cancel forgets it");
+  H.store.set(LAN, { role: "guest", code: "K7F2QX", name: "Ash", team, at: Date.now(), phase: "error", error: "That room was closed" });
+  w = box();
+  assert.ok(text(w).includes("That room was closed"));
+  click("lan-box-ok:on_click");
+  assert.equal(H.store.get(LAN) ?? null, null, "OK clears it");
 });
 
 
