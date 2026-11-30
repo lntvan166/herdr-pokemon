@@ -3767,6 +3767,17 @@ export default class PokemonHerd extends View {
       return x;
     };
     const inZone = (m, row, addr) => zones.some((z) => z.row === row && m.x > z.lo && m.x < z.hi && z.fighter !== addr);
+    // A walk on a row with a zone up keeps to the side of it it starts on (not through a raid
+    // boss or a friend's battle to the far side: only the stop was kept clear before).
+    const zoned = (row, addr) => zones.some((z) => z.row === row && z.fighter !== addr);
+    const ownSide = (x, to, row, addr) => {
+      for (const z of zones) {
+        if (z.row !== row || z.fighter === addr) continue;
+        if (x <= z.lo) to = Math.min(to, z.lo - 6);
+        else if (x >= z.hi) to = Math.max(to, z.hi + 6);
+      }
+      return to;
+    };
     // Out of a zone with room for its name: the nearest spot on the zone's outer side at least
     // NAME_GAP from every other on its row (working ones too: they stop as well), as restSpot finds.
     // (A step out just past its edge, 0–50 px apart, bunched them there and cut their names short.)
@@ -3940,9 +3951,11 @@ export default class PokemonHerd extends View {
         // A sub-agent's Pokémon keeps close to its agent's: just behind it, whichever side it is on.
         const lead = family[a.address] && this.mons[family[a.address]];
         if (lead) target = clamp(clearOf((lead.moving ? lead.target : lead.x) + (m.x < lead.x ? -1 : 1) * rand(36, 56), rowAt(a, i)), lo, hi);
-        // With rows, now and then it walks off the edge and carries on along the next row.
+        target = clamp(ownSide(m.x, target, rowAt(a, i), a.address), lo, hi);
+        // With rows, now and then it walks off the edge and carries on along the next row (not off
+        // one with a zone up: it would come back in through it).
         const way = Math.random() < 0.5 ? "l" : "r";
-        const wrap = !!g && g.rows > 1 && !m.entering && Math.random() < WRAP_CHANCE
+        const wrap = !!g && g.rows > 1 && !m.entering && !zoned(rowAt(a, i), a.address) && Math.random() < WRAP_CHANCE
           && wrapOk(rowCounts, wrapRow(rowAt(a, i), way, g.rows), list.length, g.rows) && !lead;
         if (wrap) target = exitX(way, this.width, OFF);
         m.entering = false;

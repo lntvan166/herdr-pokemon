@@ -946,6 +946,41 @@ test("a trainer: those not fighting it step out of its side of the strip", () =>
   assert.ok(!st.mons.t1.moving, "one far off stays");
 });
 
+// A raid boss up mid-strip (or a friend's battle there): yours on its row don't walk through its
+// spot (only the stop was kept clear before) nor wrap off that row while it's up.
+test("a raid boss up: those on its row keep to their side of it and don't wrap", async () => {
+  const ev = await import("../mods/pokemon-herd/events.js");
+  seed();
+  H.store.set(`${ids.MOD}-settings`, { v: 1, raids: true });
+  await new Promise((r) => setTimeout(r, 300)); // (settings are read again after 250 ms)
+  H.store.set(`${ids.MOD}-raid`, ev.newRaid(Date.now(), Math.random, { caught: new Set(), agents: 3, day: "d", eggs: 0 }));
+  const st = view({ rows: 2, scale: 0.75 });
+  st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+  const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+  const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+  st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+  st.tick(cx);
+  const real = Math.random;
+  let walked = 0;
+  try {
+    for (const [r, x] of [[0.99, 200], [0.001, 200], [0.01, 1000], [0.3, 1000]]) {
+      Math.random = () => r;
+      const now = Date.now();
+      for (const k of ["t0", "t1"]) Object.assign(st.mons[k], { x, from: x, target: x, moving: false, pauseUntil: now - 1, react: null, row: 0, entering: false, wrap: false, battleUntil: 0, seat: undefined });
+      st.tick(cx);
+      for (const k of ["t0", "t1"]) {
+        const m = st.mons[k];
+        if (!m.moving) continue;
+        walked++;
+        assert.equal(m.wrap, false, `${k} (${r}): no wrap off the boss's row`);
+        if (x < 600) assert.ok(m.target < 600, `${k} (${r}) stays left of the boss (to ${m.target})`);
+        else assert.ok(m.target > 600, `${k} (${r}) stays right of the boss (to ${m.target})`);
+      }
+    }
+  } finally { Math.random = real; }
+  assert.ok(walked > 0, "some walked");
+});
+
 // The Day Care: two of the Box left there from their cards, its line drawn; an egg's minutes of
 // work done, it hatches into the Box (and the Pokédex), and the strip says so.
 test("the Day Care: a pair from the Box, an egg hatching into it", () => {
