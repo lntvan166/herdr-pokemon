@@ -47,6 +47,8 @@ export function rng(seed) {
 
 const num = (v) => typeof v === "number" && Number.isFinite(v);
 const clean = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max).trim() : "");
+// A trainer's name as it's sent: no control characters, trimmed, 20 at most ("" when there's none).
+export const trainerName = (v) => clean(v, NAME_MAX);
 const megaKind = (key) => /^\d+m([XY]?)$/.exec(String(key))?.[1];
 const walks = (d) => Number.isInteger(d) && WALKABLE.includes(d);
 // A key a fighter may have: a dex number, a form's key, or a Mega's ("6mX", "3m").

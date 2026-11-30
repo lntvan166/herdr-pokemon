@@ -194,6 +194,90 @@ test("the Bag's Box tab: a card's actions", () => {
   assert.equal(picks()["box-1-133"].locked, true);
 });
 
+// Battle a friend: three picked in the Box, in order (a Mega if you say), a trainer name, then a
+// room opened or joined by its code. It only asks (LAN_KEY); the strip plays it.
+test("the Bag's Box tab: battle a friend picks three, a name, and opens or joins a room", async () => {
+  const lan = await import("../mods/pokemon-herd/lan.js");
+  const LAN = `${ids.MOD}-lan`, NAME = `${ids.MOD}-lan-name`;
+  seed();
+  const v = view({ bag: true, tab: "box" });
+  v.render(cx);
+  click("box-lan:on_click");
+  v.render(cx);
+  assert.equal(K.handlers["lan-open:on_click"], undefined, "nothing picked: locked");
+  // A cell by its column in the first row (the grid's click: the pointer's x says which).
+  const pickCol = (col) => { v.boxX = col * 90 + 10; click("box:on_item_click", "r0", cx); v.render(cx); };
+  for (let c = 0; c < 4; c++) pickCol(c);
+  const order = v.lanPicks;
+  assert.equal(order.length, 3, "three at most");
+  for (const [i, s] of order.entries()) assert.ok(K.handlers[`lan-pick-${s}:on_click`], `pick ${i + 1} listed`);
+  pickCol(1); // one picked, clicked again: dropped, the others keep their order
+  assert.deepEqual(v.lanPicks, [order[0], order[2]]);
+  pickCol(1);
+  assert.deepEqual(v.lanPicks, [order[0], order[2], order[1]]);
+  const all = picks();
+  const megaSlot = v.lanPicks.find((s) => [6, 448].includes(all[s].dex));
+  const plain = v.lanPicks.find((s) => [133, 37, 25].includes(all[s].dex));
+  assert.ok(megaSlot && plain, "the first row has one that can Mega Evolve and one that can't");
+  assert.ok(K.handlers[`lan-mega-${megaSlot}:on_click`], "one that can Mega Evolve: its toggle");
+  assert.equal(K.handlers[`lan-mega-${plain}:on_click`], undefined, "one that can't: none");
+  // No name yet: its field shows, and both are locked.
+  assert.equal(K.handlers["lan-open:on_click"], undefined, "no name: Open room locked");
+  assert.equal(K.handlers["lan-join:on_click"], undefined, "no name: Join locked");
+  v.lanNameInput.set_value("  Ash  ");
+  v.render(cx);
+  click(`lan-mega-${megaSlot}:on_click`);
+  v.render(cx);
+  const t0 = Date.now();
+  click("lan-open:on_click");
+  const room = H.store.get(LAN);
+  assert.equal(room.role, "host");
+  assert.equal(room.phase, "open");
+  assert.equal(room.name, "Ash");
+  assert.equal(H.store.get(NAME), "Ash", "the name kept");
+  assert.equal(lan.parseCode(room.code), room.code);
+  assert.ok(Number.isInteger(room.seed) && room.seed >= 0 && room.seed < 2 ** 32);
+  assert.ok(room.at >= t0);
+  assert.equal(room.team.length, 3);
+  for (const [i, f] of room.team.entries()) {
+    assert.equal(f.look.dex, all[v.lanPicks[i]].dex, "in the order picked");
+    assert.ok(lan.clampFighter(f), "a fighter clampFighter takes");
+  }
+  assert.match(String(room.team[v.lanPicks.indexOf(megaSlot)].side.key), /^\d+m[XY]?$/, "the Mega asked for");
+  assert.equal(room.team[v.lanPicks.indexOf(plain)].side.key, all[plain].dex);
+  // A room in progress: said, and no second one opened; its code copied.
+  for (const k of Object.keys(K.handlers)) delete K.handlers[k];
+  v.render(cx);
+  assert.equal(K.handlers["lan-open:on_click"], undefined, "a room open: no second");
+  let copied = null;
+  click("lan-copy:on_click", {}, { ...cx, write_to_clipboard: (s) => { copied = s; } });
+  assert.equal(copied, room.code);
+
+  // Join: the name remembered (no field), a code that isn't one refused, a good one asked for.
+  H.store.delete(LAN);
+  for (const k of Object.keys(K.handlers)) delete K.handlers[k];
+  const w = view({ bag: true, tab: "box" });
+  w.render(cx);
+  click("box-lan:on_click");
+  w.render(cx);
+  for (let c = 0; c < 3; c++) { w.boxX = c * 90 + 10; click("box:on_item_click", "r0", cx); w.render(cx); }
+  w.lanCodeInput.set_value("abc");
+  w.render(cx);
+  click("lan-join:on_click");
+  assert.equal(H.store.get(LAN), undefined, "a wrong code: nothing asked");
+  assert.equal(w.lanError, "That code isn't right");
+  w.render(cx);
+  w.lanCodeInput.set_value("hj k-2m3");
+  click("lan-join:on_click");
+  const g = H.store.get(LAN);
+  assert.equal(g.role, "guest");
+  assert.equal(g.phase, "joining");
+  assert.equal(g.code, "HJK2M3");
+  assert.equal(g.name, "Ash");
+  assert.equal(g.team.length, 3);
+  assert.equal(w.lanError, null);
+});
+
 
 
 // Every Pokémon saved, read once per render: each read checks them all (loadPicks), and a

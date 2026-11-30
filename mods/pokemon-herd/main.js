@@ -16,6 +16,13 @@ import { EVOLVES_FROM } from "./species.js";
 import { MOD, LEGACY_KEY, VERSION, REPO, STATS_KEY, BAG_KEY, SETTINGS_KEY, FOLDERS_KEY, SINCE_KEY, FAVORITES_KEY } from "./id.js";
 const HP_KEY = `${MOD}-hp`; // yours hurt: { pane: { hp, at, rest? } } (trainer.js healthNow), shared so a Berry fed anywhere heals it
 const SPAR_KEY = `${MOD}-spar-records`; // each pair's sparring record today (spar.js withResult)
+// Battle a friend (lan.js): the room asked for in the Box, which the strip's leader opens or joins
+// and plays: null or { role: "host" | "guest", code, name, team: [3 fighters], at, seed?, phase:
+// "open" | "joining" | "matched" | "playing" | "done" | "error", error?, opp?: { name, team }, result? }.
+const LAN_KEY = `${MOD}-lan`;
+const LAN_NAME_KEY = `${MOD}-lan-name`; // your trainer name, as typed once (never the machine's user name: it goes to a public relay)
+const LAN_RECORDS_KEY = `${MOD}-lan-records`; // matches won and lost by the other trainer's name (lan.js withLanResult)
+const LAN_BUSY = ["open", "joining", "matched", "playing"]; // a room in progress: no second one
 const GUIDE_KEY = `${MOD}-guide-seen`; // Settings opened once: it opens on the Guide that time
 const COPIES = new Map(); // every strip copy ticking, for leaderOf (the module is shared by copies)
 if (globalThis.__freezePicks) globalThis.__copies = COPIES; // (tests: cleared for each, a view the strip that counts)
@@ -76,6 +83,7 @@ import { statsFull, damage, moveHow, OWN_TAKE, hpRatio, effectOn, sixStats, game
 import { effortOf, speedOf, healthNow, healed, baitFor, AUTO_BAIT, withEvolved, hitWild, hitBack, typesOf, bestType, bestEffect, fighterKey, isFormKey, RED, OVERKILL, OVERKILL_GREEN, OWN_REST, ALPHA_SIZE, dayOf, LEGENDARY, BALLS, BAIT, LEGEND_THROWS, purse, PURSE_CHANCE, TIP, allowance, isLegendary, isLocked, wildPick, throwBall, ballFor, catchChance, natureOf, natureMul, caughtPick, loadDex, withSeen, withCaught, shinyUnlocked, dueGoals, nextGoal, goalText, dexByRegion, DEX_TOTAL, DEX_GOALS, trainerEntries, trainerKeys, openEntries, loadDaily, progress, taskText, taskPay, payText, recapText, BONUS, NATURES } from "./trainer.js";
 import { wrapRow, exitX, entryX, wrapOk, clearWalk } from "./wrap.js";
 import { sparTurns, withResult, recordOf, whoOf, NOTE_TEXT, STATUS_COLOR, SIDE_EFFECTS } from "./spar.js";
+import { newCode, parseCode, fighterOf, trainerName } from "./lan.js";
 const STAGE_STATS = ["atk", "def", "spa", "spd", "spe"];
 import { duel } from "./react.js";
 import { reactionAnim, focusEdge, onFocus, onStatus, onSeason, onFidget, onCelebrate, battle, battleSpots, reactIcon, sparPair, teasePair, attackPair, teaseSpot, onPoke, TEASE_GAP, shaken, dropTarget, onDizzy, SPAR_GAP, onCombo, COMBO_GAP, onStir, sleepAfter, effectiveMood, pose, megaShown } from "./react.js";
@@ -397,6 +405,9 @@ function chosenFor(pick, key) {
   return (kind !== undefined ? pick?.megaMoves?.[megaSlot(kind)] : pick?.moves) ?? null;
 }
 const movesFor = (pick, key) => movesetOf(key, chosenFor(pick, key));
+// One of yours as it fights as `key` (spar.js's side): a spar on the strip, a friend's battle from
+// the Box. `slot`: whose ability (its pane, or its Box slot).
+const fightSide = (p, k, slot) => ({ key: k, alpha: !!p.alpha, shadow: !!p.shadow, hearts: p.hearts ?? 0, size: p.size, effort: effortOf(p), nature: p.nature, moves: chosenFor(p, k) /* its Mega's own when it fights as one (its base four drew Solar Beam on Mega X) */, ab: abilityOf(p, slot), megaAb: megaAbility(k) /* its own first, then its Mega's: spar.js */, held: p.held, nfe: !!p.dex && evolutionsOf(p.dex).length > 0 && k === fighterKey(p.dex, { form: p.form }) });
 // What a visitor kept says (keepVisitor): "none" when there's none to keep.
 // (A trainer's Pokémon fainted, its next not out yet: kept as last settled (KEEP_AS_IS), not
 // "none": a reload then lost the whole trainer, the Rival too.)
@@ -3822,7 +3833,7 @@ export default class PokemonHerd extends View {
       }
       // A real battle (spar.js): turns of named moves, health, a winner (react.js duel plays it).
       if (k1 && k2) {
-        const sideOf = (a, k) => { const p = ids[a.address] ?? {}; return { key: k, alpha: !!p.alpha, shadow: !!p.shadow, hearts: p.hearts ?? 0, size: p.size, effort: effortOf(p), nature: p.nature, moves: chosenFor(p, k) /* its Mega's own when it fights as one (its base four drew Solar Beam on Mega X) */, ab: abilityOf(p, a.pane || a.address), megaAb: megaAbility(k) /* its own first, then its Mega's: spar.js */, held: p.held, nfe: !!p.dex && evolutionsOf(p.dex).length > 0 && k === fighterKey(p.dex, { form: p.form }) }; };
+        const sideOf = (a, k) => fightSide(ids[a.address] ?? {}, k, a.pane || a.address);
         const result = sparTurns(sideOf(a1, k1), sideOf(a2, k2), Math.random, (mv) => this.boosted(mv), this.boostNow().id);
         for (const tn of result.turns) if (tn.move) { tn.move.blue = (tn.by === "a" ? k1 : k2) === "6mX"; if (tn.abil) { const pro = tn.abil.find((x) => PRO_KEY.test(x)); if (pro) tn.move.pro = sayName(pro); tn.move.abil = tn.abil.filter((x) => !PRO_KEY.test(x)).map(sayName).filter(Boolean); } } // (Protean: with its move's name, over it, not with its blow over the other) // Mega Charizard X's blue fire (a turn it lost has no move); the abilities on its hit
         // Their abilities as they meet (Intimidate…): over each one's head first, on their own,
@@ -5979,6 +5990,15 @@ export default class PokemonHerd extends View {
     this.boxInput.on("change", (_e, cx) => { this.boxQuery = this.boxInput.value(); cx.notify(); });
     this.careInput = InputState.new({ placeholder: "Search by name…" }); // the Day Care tab's candidates
     this.careInput.on("change", (_e, cx) => { this.careQuery = this.careInput.value(); cx.notify(); });
+    // Battle a friend: the three picked (Box slots, in the order they fight), which of them go as
+    // their Mega, your trainer name (asked for once) and the friend's room code.
+    this.lanPicks = null; // null: the Box as it is; [] and on: picking
+    this.lanMega = new Set();
+    this.lanError = null;
+    this.lanNameInput = InputState.new({ placeholder: "Your trainer name" });
+    this.lanNameInput.on("change", (_e, cx) => cx.notify());
+    this.lanCodeInput = InputState.new({ placeholder: "Friend's code" });
+    this.lanCodeInput.on("change", (_e, cx) => { this.lanError = null; cx.notify(); });
     this.nickInput.on("submit", (_e, cx) => {
       const slot = this.renaming;
       const nick = cleanNick(this.nickInput.value());
@@ -6682,7 +6702,11 @@ export default class PokemonHerd extends View {
     };
     const picking = this.boxPicking ?? null; // Select: the slots picked for a batch release
     const dupes = picking ? duplicates(everyone) : [];
-    const sel = everyone.find((x) => x.slot === this.boxSel) ?? null;
+    // Battle a friend: the three picked, in order (one released meanwhile is dropped).
+    const lanOn = !!this.lanPicks;
+    const lanOrder = (this.lanPicks ?? []).filter((s) => everyone.some((x) => x.slot === s));
+    const listing = !!picking || lanOn; // the grid and a panel under it, no card
+    const sel = listing ? null : everyone.find((x) => x.slot === this.boxSel) ?? null;
     const chip = (id, label, on, click) => div().id(id).h(24).px(8).rounded(6).flex().items_center().flex_none().text_size(11.5).border_1()
       .border_color(on ? t.accent : t.border).bg(on ? t.selected : "#00000000")
       .text_color(on ? t.foreground : t.muted).cursor_pointer().hover((st) => st.bg(t.hover))
@@ -6695,7 +6719,8 @@ export default class PokemonHerd extends View {
     const CELL = 84;
     const cell = (x) => {
       const picked = !!picking?.has(x.slot);
-      const on = picking ? picked : x.slot === this.boxSel;
+      const nth = lanOn ? lanOrder.indexOf(x.slot) + 1 : 0; // its place in a friend's battle, 1–3
+      const on = picking ? picked : lanOn ? nth > 0 : x.slot === this.boxSel;
       const can = releasable(x);
       // (No id, hover or click of its own: the virtual list draws rows in a pass of its own; a click
       // comes through on_item_click, the pointer's x saying which cell: clickCell.)
@@ -6704,6 +6729,8 @@ export default class PokemonHerd extends View {
         .when(!!picking && !can, (el) => el.opacity(0.4))
         .when(picked, (el) => el.child(div().absolute().bottom(4).right(4).size(16).rounded_full().bg(t.accent).flex().items_center().justify_center()
           .text_size(10).font_bold().text_color("#ffffff").child("✓")))
+        .when(nth > 0, (el) => el.child(div().absolute().bottom(4).right(4).size(16).rounded_full().bg(t.accent).flex().items_center().justify_center()
+          .text_size(10).font_bold().text_color("#ffffff").child(String(nth))))
         .when(!!x.pick.locked, (el) => el.child(div().absolute().top(22).left(5).text_size(10).child("🔒")))
         .when(inCare.has(x.slot), (el) => el.child(div().absolute().bottom(4).left(5).child(eggArt(12))))
         .child(icon(x.pick, 48))
@@ -6721,7 +6748,11 @@ export default class PokemonHerd extends View {
     };
     const clickCell = (x, cx) => {
       const picked = !!picking?.has(x.slot), on = x.slot === this.boxSel;
-      if (picking) {
+      if (lanOn) {
+        // Three at most, in the order clicked; one picked, clicked again: dropped.
+        this.lanPicks = lanOrder.includes(x.slot) ? lanOrder.filter((s) => s !== x.slot) : lanOrder.length < 3 ? [...lanOrder, x.slot] : lanOrder;
+        if (!this.lanPicks.includes(x.slot)) this.lanMega.delete(x.slot);
+      } else if (picking) {
         if (releasable(x)) picked ? picking.delete(x.slot) : picking.add(x.slot);
         this.releasingAll = false;
       } else {
@@ -6823,6 +6854,80 @@ export default class PokemonHerd extends View {
         .child(div().h(1).bg(t.border))
         .child(this.movesPanel(pick, t, slot, false, false));
     };
+    // Battle a friend: the three in order (a Mega if you say), your name, then a room opened or
+    // joined. It only asks (LAN_KEY): the strip opens or joins it on the relay and plays it.
+    const lanPanel = () => {
+      const room = shared(LAN_KEY);
+      const busy = !!room && LAN_BUSY.includes(room.phase);
+      const saved = trainerName(shared(LAN_NAME_KEY));
+      const naming = !saved || !!this.lanNaming;
+      const name = naming ? trainerName(this.lanNameInput.value()) : saved;
+      const ready = !busy && lanOrder.length === 3 && !!name;
+      const btn = (id, label, can, click) => div().id(id).h(26).px(12).rounded_full().flex().items_center().flex_none().text_size(12).font_semibold()
+        .bg(can ? t.solid : t.border).text_color(can ? t.solid_foreground : t.dim)
+        .when(can, (el) => el.cursor_pointer().hover((st) => st.opacity(0.9)).on_click((_e, cx) => { click(cx); cx.notify(); }))
+        .child(label);
+      const ask = (role, code) => {
+        const live = shared(LAN_KEY), all = savedPicks();
+        if ((live && LAN_BUSY.includes(live.phase)) || !name) return; // one room at a time
+        const ps = lanOrder.map((s) => [s, all[s]]);
+        if (ps.length !== 3 || ps.some(([, p]) => !p?.dex)) return;
+        const team = ps.map(([s, p]) => {
+          const mega = !p.form && this.lanMega.has(s) && megaForm(p.dex, p.megaKind);
+          const k = fighterKey(p.dex, { form: p.form, mega: mega ? (mega.kind ?? "") : null });
+          return fighterOf(p, k, fightSide(p, k, s));
+        });
+        setShared(LAN_NAME_KEY, name);
+        setShared(LAN_KEY, { role, code, name, team, at: Date.now(), ...(role === "host" ? { seed: Math.floor(Math.random() * 4294967296) } : {}), phase: role === "host" ? "open" : "joining" });
+        this.lanNaming = false;
+        this.lanError = null;
+      };
+      const say = !busy ? null
+        : room.phase === "open" ? "Room open: send your friend its code. Waiting for them…"
+        : room.phase === "joining" ? `Joining ${room.code}…`
+        : `Battling ${room.opp?.name ?? "your friend"}…`;
+      return v_flex().gap(8)
+        .child(div().text_size(12).text_color(t.dim).child("Three of yours against a friend's three, one round each, in the order you pick them. Open a room and send its code, or join theirs."))
+        .child(h_flex().gap(6).flex_wrap().items_center()
+          .when(!lanOrder.length, (el) => el.child(div().text_size(12).text_color(t.muted).child("Click three in the Box above.")))
+          .children(lanOrder.map((s, i) => {
+            const p = everyone.find((x) => x.slot === s).pick;
+            const canMega = !p.form && !!megaForm(p.dex, p.megaKind);
+            const mega = canMega && this.lanMega.has(s);
+            return h_flex().gap(4).items_center().flex_none()
+              .child(div().id(`lan-pick-${s}`).h(26).px(8).gap(6).rounded(6).flex().items_center().max_w(200).border_1().border_color(t.border)
+                .text_size(11.5).text_color(t.foreground).cursor_pointer().hover((st) => st.bg(t.hover))
+                .on_click((_e, cx) => { this.lanPicks = lanOrder.filter((x) => x !== s); this.lanMega.delete(s); cx.notify(); })
+                .child(div().font_bold().text_color(t.accent).child(String(i + 1)))
+                .child(icon(p, 20))
+                .child(div().min_w(0).truncate().child(sparkled(`${p.shiny ? "✨ " : ""}${nameFor(p)}`))))
+              .when(canMega, (el) => el.child(chip(`lan-mega-${s}`, mega ? "◆ Mega" : "Mega?", mega, () => { mega ? this.lanMega.delete(s) : this.lanMega.add(s); })));
+          })))
+        .when(busy, (el) => el.child(h_flex().gap(8).items_center().flex_wrap()
+          .child(div().text_size(12.5).text_color(t.foreground).child(say))
+          .when(room.role === "host", (e2) => e2
+            .child(div().text_size(16).font_bold().text_color(t.foreground).child(room.code))
+            .child(div().id("lan-copy").h(24).px(10).rounded_full().flex().items_center().text_size(11.5).border_1().border_color(t.border).text_color(t.foreground)
+              .cursor_pointer().hover((st) => st.bg(t.hover))
+              .on_click((_e, cx) => { cx.write_to_clipboard(room.code); this.lanCopied = room.code; cx.notify(); })
+              .child(this.lanCopied === room.code ? "Copied" : "Copy code")))))
+        .when(!busy, (el) => el
+          .child(h_flex().gap(6).items_center()
+            .when(naming, (e2) => e2.child(Input.new(this.lanNameInput).w(180).h(26).px(8).rounded(6).border_1().border_color(name ? t.border : t.accent).bg(t.background).text_size(12).text_color(t.foreground)))
+            .when(!naming, (e2) => e2
+              .child(div().text_size(12).text_color(t.muted).child(sparkled(`Trainer ${saved}`)))
+              .child(chip("lan-rename", "Change", false, () => { this.lanNaming = true; this.lanNameInput.set_value(saved); }))))
+          .child(h_flex().gap(6).items_center().flex_wrap()
+            .child(btn("lan-open", "Open room", ready, () => ask("host", newCode())))
+            .child(div().text_size(11).text_color(t.dim).child("or"))
+            .child(Input.new(this.lanCodeInput).w(110).h(26).px(8).rounded(6).border_1().border_color(this.lanError ? t.blocked : t.border).bg(t.background).text_size(12).text_color(t.foreground))
+            .child(btn("lan-join", "Join", ready, () => {
+              const code = parseCode(this.lanCodeInput.value());
+              if (!code) { this.lanError = "That code isn't right"; return; }
+              ask("guest", code);
+            }))
+            .when(!!this.lanError, (e2) => e2.child(div().text_size(12).text_color(t.blocked).child(this.lanError)))));
+    };
     return v_flex().id("bag-box").flex_none().h(h).gap(8)
       .child(h_flex().flex_wrap().gap(6).items_center().flex_none()
         .child(Input.new(this.boxInput).w(150).h(26).px(8).rounded(6).border_1().border_color(t.border).bg(t.background).text_size(12).text_color(t.foreground))
@@ -6840,8 +6945,16 @@ export default class PokemonHerd extends View {
         .child(div().flex_1())
         // A card open: ✕ shuts it, back to the list (always in sight: the card scrolls under it).
         .when(!!sel && !picking, (el) => el.child(chip("box-close", "✕ Close card", false, () => { this.boxSel = null; this.editingMoves = null; })))
+        .child(chip("box-lan", lanOn ? "✕ Battle a friend" : "Battle a friend", lanOn, () => {
+          this.lanPicks = lanOn ? null : [];
+          this.lanError = null;
+          this.boxPicking = null;
+          this.boxSel = null;
+          this.releasing = null;
+        }))
         .child(chip("box-select", picking ? "Done" : "Select…", !!picking, () => {
           this.boxPicking = picking ? null : new Set();
+          this.lanPicks = null;
           this.releasingAll = false;
           this.boxSel = null;
           this.releasing = null;
@@ -6888,7 +7001,7 @@ export default class PokemonHerd extends View {
       // it can learn: it ran over the badges, the grid squeezed to nothing).
       // (Scrolling only with one chosen: a scrolling box takes all the room there is, and the empty
       // card squeezed the grid to one row.)
-      .child(div().id(`box-detail-${sel?.slot ?? "none"}`).when(!!sel && !picking, (el) => el.flex_1().min_h(0).overflow_y_scrollbar()).when(!sel || !!picking, (el) => el.flex_none().min_h(96)).p(12).rounded(10).bg(t.raised).child(picking
+      .child(div().id(`box-detail-${sel?.slot ?? "none"}`).when(!!sel && !picking, (el) => el.flex_1().min_h(0).overflow_y_scrollbar()).when(!sel || !!picking, (el) => el.flex_none().min_h(96)).p(12).rounded(10).bg(t.raised).child(lanOn ? lanPanel() : picking
         ? div().text_size(12).text_color(t.dim).child("Click Pokémon to pick them, then Release (twice). Ones with agents and 🔒 locked ones stay. Duplicates picks every one but the best of each species, never a shiny, an Alpha or a legendary. Each pays ₽10; a shiny or an Alpha ₽50, a legendary ₽100.")
         : detail()));
   }
