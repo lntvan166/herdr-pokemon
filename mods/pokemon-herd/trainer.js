@@ -137,7 +137,7 @@ export function fighterKey(dex, { form = null, mega = null } = {}) {
   const k = mega !== null ? `${dex}m${mega}` : form ? `${dex}f${form}` : null;
   return k && FORM_BASE[k] ? k : dex;
 }
-export const isFormKey = (k) => typeof k === "string" && !!FORM_BASE[k];
+export const isFormKey = (k) => typeof k === "string" && Object.hasOwn(FORM_BASE, k); // ("__proto__", "toString": no form)
 export const typesOf = (dex) => { const b = baseOf(dex); return b && b.length > 2 ? b.slice(2) : [typeOf(parseInt(dex, 10))]; };
 // How effective a type is on a species: 0, ¼, ½, 1, 2 or 4 (both its types count).
 // As effectOn, against these types (Protean's: the one it became).

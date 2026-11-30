@@ -1816,6 +1816,8 @@ export default class PokemonHerd extends View {
       }
       s = this.lanShown = { code: room.code, play, picks, tags, step: "load", at: now, i: 0, next: 0 };
     }
+    // Finished without the show (a raid held it past LAN_ROOM_MS): nobody walks in.
+    if (s.step === "load" && room.phase === "done") { s.step = "gone"; return true; }
     // Meeting i's two on this screen (yours, theirs), and each one's health as it comes in.
     const meeting = s.play.match.meetings[s.i];
     const [mi, ti] = meeting ? (s.play.host ? [meeting.h, meeting.g] : [meeting.g, meeting.h]) : [0, 0];

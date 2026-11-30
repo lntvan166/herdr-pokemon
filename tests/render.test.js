@@ -563,8 +563,9 @@ test("battle a friend on the strip: a raid holds it back and lays no egg meanwhi
     assert.deepEqual(H.store.get(LAN_RECS), rec);
     assert.equal(H.store.get(LAN).result, lan.lanResultText(play, "Mai", [rec.Mai.w, rec.Mai.l]));
     assert.ok(drawn(st).includes(H.store.get(LAN).result), "said on the strip");
-    for (let i = 0; i < 4; i++) { clock.add(250); st.tick(acx); }
+    for (let i = 0; i < 12; i++) { clock.add(250); st.tick(acx); }
     assert.deepEqual(H.store.get(LAN_RECS), rec, "counted once");
+    assert.ok(!Object.keys(st.mons).some((k) => k.startsWith("lan:")), "finished without the show: nobody walks in over the raid");
     // Said long enough: gone (the Box can open another).
     clock.add(lan.LAN_SAY_MS + 1000);
     st.tick(acx);

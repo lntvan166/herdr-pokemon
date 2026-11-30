@@ -242,3 +242,8 @@ test("clampFighter: a Mega that doesn't exist is no fighter", () => {
   for (const key of ["25m", "3mY", "6m", "6mZ"]) assert.equal(clampFighter({ side: side({ key }), look: { dex: parseInt(key, 10) } }), null, key);
   for (const key of ["6mX", "6mY", "3m", "150mY"]) assert.ok(clampFighter({ side: side({ key }), look: { dex: parseInt(key, 10) } }), key);
 });
+
+test("a fighter keyed by an Object prototype name is no fighter", async () => {
+  const { clampFighter } = await import("../mods/pokemon-herd/lan.js");
+  for (const key of ["__proto__", "constructor", "toString", "hasOwnProperty"]) assert.equal(clampFighter({ side: { key }, look: { dex: 6 } }), null, key);
+});
