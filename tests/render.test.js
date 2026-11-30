@@ -581,6 +581,24 @@ test("battle a friend on the strip: a raid holds it back and lays no egg meanwhi
   } finally { clock.restore(); lanStop(); }
 });
 
+test("battle a friend on the strip: it starts at the time both agreed on, not before", async () => {
+  seed();
+  const clock = lanClock();
+  try {
+    const startAt = Date.now() + 15000;
+    H.store.set(LAN, { role: "guest", code: "K7F2QX", name: "Ash", team: await lanTeam([6, 37, 133]), at: Date.now(), seed: 42, phase: "matched", matchedAt: Date.now(), startAt, posted: true, opp: { name: "Mai", team: await lanTeam([9, 25, 448]) } });
+    const st = lanStrip(), acx = lanCx();
+    st.leader = true;
+    for (let i = 0; i < 40; i++) { clock.add(250); st.tick(acx); } // ten seconds: sprites in, strip free
+    assert.equal(H.store.get(LAN).phase, "matched", "not before its time");
+    assert.match(drawn(st), /Battling Mai in [1-5]s…/);
+    for (let i = 0; i < 24 && H.store.get(LAN).phase === "matched"; i++) { clock.add(250); st.tick(acx); }
+    assert.equal(H.store.get(LAN).phase, "playing");
+    assert.ok(H.store.get(LAN).playAt >= startAt, "at its time");
+    assert.ok(H.store.get(LAN).playAt < startAt + 1000);
+  } finally { clock.restore(); lanStop(); }
+});
+
 test("battle a friend on the strip: Cancel closes the room (a cancel on the relay) and forgets it", async () => {
   seed();
   const w = await lanWorld();

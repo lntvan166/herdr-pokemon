@@ -37,7 +37,8 @@ export function makeRelay({ fetch, connectWs, now, sleep }) {
   const url = (topic) => `${LAN_RELAY}/${topic}`;
 
   // A message posted, given up after LAN_STEP_MS unanswered (RelayTimeout: it may still have
-  // landed). A slice at a time on now(), as listen waits.
+  // landed). A slice at a time on now(), as listen waits. → { id, time } as the relay took it (its
+  // answer), or null when its answer can't be read.
   async function publish(topic, msg) {
     let done = false, r, err;
     fetch(url(topic), { method: "POST", body: encodeMsg(msg) }).then((x) => { done = true; r = x; }, (e) => { done = true; err = e ?? new Error("relay unreachable"); });
@@ -49,6 +50,7 @@ export function makeRelay({ fetch, connectWs, now, sleep }) {
     if (err) throw err;
     if (r.status === 429) throw new RelayBusy();
     if (!r.ok) throw new Error(`relay answered ${r.status}`);
+    try { const e = JSON.parse(String(await r.text())); return typeof e?.id === "string" ? { id: e.id, time: Number(e.time) || 0 } : null; } catch { return null; }
   }
 
   // Every message after `since`, oldest first: [{ id, time, message }]. One GET, no waiting.
@@ -151,7 +153,7 @@ export function makeRelay({ fetch, connectWs, now, sleep }) {
 // `signal.handoff` with the abort: another copy takes the room up, so no cancel.
 export async function hostRoom(relay, { code, name, team, seed, ver, resume, signal, until }, onStatus = () => {}) {
   const topic = topicOf(code);
-  let up = !!resume, unsure = false, guest = null;
+  let up = !!resume, unsure = false, guest = null, time = 0;
   const cancel = () => relay.publish(topic, { lan: 1, k: "cancel" }).catch(() => { /* the room lapses by itself */ });
   try {
     if (!resume) {
@@ -160,8 +162,8 @@ export async function hostRoom(relay, { code, name, team, seed, ver, resume, sig
       up = true;
     }
     onStatus("waiting");
-    await relay.listen(topic, { since: "10m", until: until ?? relay.now() + LAN_ROOM_MS, signal }, (m) => {
-      if (m.k === "guest" && m.ver === ver) { guest = m; return true; }
+    await relay.listen(topic, { since: "10m", until: until ?? relay.now() + LAN_ROOM_MS, signal }, (m, e) => {
+      if (m.k === "guest" && m.ver === ver) { guest = m; time = e?.time ?? 0; return true; }
       return false;
     });
   } finally {
@@ -170,7 +172,7 @@ export async function hostRoom(relay, { code, name, team, seed, ver, resume, sig
     else if (!guest && up) await cancel();
     else if (!guest && unsure) void cancel();
   }
-  if (guest) return { guest };
+  if (guest) return { guest, time }; // (`time`: the relay's, seconds, when it took the guest message)
   throw new RoomCancelled();
 }
 
@@ -190,24 +192,25 @@ export async function joinRoom(relay, { code, name, team, ver, id, signal }, onS
   const host = list[at].msg;
   // Its first guest ours (this same join asked again: a reload, another strip): in already.
   const firstGuest = after.find((x) => x.msg.k === "guest");
-  if (firstGuest?.msg.id === id) { onStatus("joining"); return { host }; }
+  if (firstGuest?.msg.id === id) { onStatus("joining"); return { host, time: firstGuest.time }; }
   if (firstGuest) throw new RoomTaken();
   if (host.ver !== ver) throw new VersionMismatch(ver, host.ver);
   onStatus("joining");
   if (signal?.aborted) throw new RelayTimeout();
   onStatus("posting"); // (from here the host may have it: its caller stops counting time)
   // Its answer never came (RelayTimeout): it may have landed, the check says.
-  let unsure = false;
-  try { await relay.publish(topic, { lan: 1, k: "guest", ver, name, team, id }); } catch (e) { if (!(e instanceof RelayTimeout)) throw e; unsure = true; }
-  if (!unsure) onStatus("posted", host);
+  let unsure = false, time = 0;
+  try { time = (await relay.publish(topic, { lan: 1, k: "guest", ver, name, team, id }))?.time ?? 0; } catch (e) { if (!(e instanceof RelayTimeout)) throw e; unsure = true; }
+  if (!unsure) onStatus("posted", host, time);
   // Two at once both saw an empty room; the relay's order says whose guest message is the first.
   await relay.sleep(1000);
   let again;
-  try { again = await relay.peek(topic); } catch { if (unsure) throw new RelayTimeout(); return { host }; }
+  try { again = await relay.peek(topic); } catch { if (unsure) throw new RelayTimeout(); return { host, time }; }
   const first = again.find((x, i, a) => i > a.findIndex((y) => y.msg.k === "host") && x.msg.k === "guest");
   if (first && first.msg.id !== id) throw new RoomTaken();
-  if (unsure) { if (!first) throw new RelayTimeout(); onStatus("posted", host); }
-  return { host };
+  if (first?.time) time = first.time; // (the relay's own word for it)
+  if (unsure) { if (!first) throw new RelayTimeout(); onStatus("posted", host, time); }
+  return { host, time };
 }
 
 // What the Herdr runtime gives it: its fetch, its WebSocket (a module that exists only there, so

@@ -360,3 +360,22 @@ test("a host aborted with handoff posts no cancel", async () => {
   await p;
   assert.deepEqual(w.topics.get(T).map((e) => JSON.parse(e.message).k), ["host"]);
 });
+
+// Both start at once: each learns when the relay took the guest message (its server time), the
+// host from the message it hears, the guest from its post's answer (or its check, or its own
+// message found again).
+test("host and guest both learn the relay's time of the guest message", async () => {
+  const w = world(), r = w.relay();
+  const h = hostRoom(r, host());
+  await w.sleep(100);
+  w.clock += 7000;
+  const j = await joinRoom(r, guest());
+  const got = await h;
+  const t = w.topics.get("pkmn-lan-k7f2qx").find((e) => JSON.parse(e.message).k === "guest").time;
+  assert.ok(t > 0);
+  assert.equal(j.time, t, "the guest's");
+  assert.equal(got.time, t, "the host's");
+  // Asked again (a reload): the same time, from its own message found.
+  const again = await joinRoom(w.relay(), guest());
+  assert.equal(again.time, t);
+});

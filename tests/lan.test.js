@@ -269,3 +269,13 @@ test("winner stays: the one still out keeps all it had (stages, status, lock) ti
   assert.ok(next.stay.a.ab.st.atk >= atk, "kept, and on from there");
   assert.equal(sd.stay.a.ab.st.atk, atk, "the one handed in isn't changed");
 });
+
+test("both start together: LAN_START_MS after the relay took the guest message; the line counts down", async () => {
+  const { lanStartAt, LAN_START_MS } = await import("../mods/pokemon-herd/lan.js");
+  assert.equal(lanStartAt(1796032711, 5), 1796032711000 + LAN_START_MS);
+  assert.equal(lanStartAt(0, 5000), 5000 + LAN_START_MS, "unknown: from now");
+  const room = { phase: "matched", opp: { name: "Mai" }, startAt: 100_000 };
+  assert.equal(lanLine(room, { now: 91_200 }).text, "Battling Mai in 9s…");
+  assert.equal(lanLine(room, { now: 100_000 }).text, "Battling Mai…", "its time: no count");
+  assert.equal(lanLine(room, { now: 99_000, raid: true }).text, "Waiting for the raid…");
+});

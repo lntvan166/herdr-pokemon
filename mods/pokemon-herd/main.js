@@ -87,7 +87,7 @@ import { statsFull, damage, moveHow, OWN_TAKE, hpRatio, effectOn, sixStats, game
 import { effortOf, speedOf, healthNow, healed, baitFor, AUTO_BAIT, withEvolved, hitWild, hitBack, typesOf, bestType, bestEffect, fighterKey, isFormKey, RED, OVERKILL, OVERKILL_GREEN, OWN_REST, ALPHA_SIZE, dayOf, LEGENDARY, BALLS, BAIT, LEGEND_THROWS, purse, PURSE_CHANCE, TIP, allowance, isLegendary, isLocked, wildPick, throwBall, ballFor, catchChance, natureOf, natureMul, caughtPick, loadDex, withSeen, withCaught, shinyUnlocked, dueGoals, nextGoal, goalText, dexByRegion, DEX_TOTAL, DEX_GOALS, trainerEntries, trainerKeys, openEntries, loadDaily, progress, taskText, taskPay, payText, recapText, BONUS, NATURES } from "./trainer.js";
 import { wrapRow, exitX, entryX, wrapOk, clearWalk } from "./wrap.js";
 import { sparTurns, withResult, recordOf, whoOf, NOTE_TEXT, STATUS_COLOR, SIDE_EFFECTS } from "./spar.js";
-import { newCode, parseCode, fighterOf, clampFighter, trainerName, LAN_ROOM_MS, LAN_STEP_MS, LAN_SAY_MS, LAN_NOBODY, lanErrorText, lanLine, lanPick, lanPlay, lanResultText, withLanResult, lanRecordOf } from "./lan.js";
+import { newCode, parseCode, fighterOf, clampFighter, trainerName, LAN_ROOM_MS, LAN_STEP_MS, LAN_SAY_MS, LAN_NOBODY, lanStartAt, lanErrorText, lanLine, lanPick, lanPlay, lanResultText, withLanResult, lanRecordOf } from "./lan.js";
 import { makeRelay, ntfyDeps, hostRoom, joinRoom, RelayTimeout } from "./lan-relay.js";
 const STAGE_STATS = ["atk", "def", "spa", "spd", "spe"];
 import { duel } from "./react.js";
@@ -1730,9 +1730,9 @@ export default class PokemonHerd extends View {
       try {
         if (host) {
           const until = relay.now() + Math.max(0, room.at + LAN_ROOM_MS - Date.now());
-          const { guest } = await hostRoom(relay, { code, name, team, seed: room.seed, ver: VERSION, resume: !!room.posted, signal, until },
+          const { guest, time } = await hostRoom(relay, { code, name, team, seed: room.seed, ver: VERSION, resume: !!room.posted, signal, until },
             (st) => { if (st === "waiting" && !signal.aborted) { this.lanSet(code, { posted: true }); cx.notify(); } });
-          this.lanSet(code, { phase: "matched", matchedAt: Date.now(), opp: { name: guest.name, team: guest.team } });
+          this.lanSet(code, { phase: "matched", matchedAt: Date.now(), startAt: lanStartAt(time, Date.now()), opp: { name: guest.name, team: guest.team } });
         } else {
           // joinRoom keeps no clock of its own: given up LAN_STEP_MS after it was asked for, unless
           // its guest message is on its way or posted (the host may be playing it: this side waits
@@ -1753,12 +1753,12 @@ export default class PokemonHerd extends View {
           // right before posting, so nothing is posted for a room this side has dropped.
           const sig = { get aborted() { return signal.aborted || late.aborted || shared(LAN_KEY)?.code !== code; } };
           // (Kept even if this run was stopped meanwhile: lanSet writes only while the room is this one.)
-          const said = (st, h) => {
+          const said = (st, h, time) => {
             if (st === "posting") { committed = true; this.lanSet(code, { posting: true }); }
-            if (st === "posted") { committed = true; this.lanSet(code, { posted: true, seed: h.seed, opp: { name: h.name, team: h.team } }); }
+            if (st === "posted") { committed = true; this.lanSet(code, { posted: true, seed: h.seed, startAt: lanStartAt(time, Date.now()), opp: { name: h.name, team: h.team } }); }
           };
-          const { host: h } = await Promise.race([joinRoom(relay, { code, name, team, ver: VERSION, id, signal: sig }, said), deadline]);
-          this.lanSet(code, { phase: "matched", matchedAt: Date.now(), seed: h.seed, opp: { name: h.name, team: h.team } });
+          const { host: h, time } = await Promise.race([joinRoom(relay, { code, name, team, ver: VERSION, id, signal: sig }, said), deadline]);
+          this.lanSet(code, { phase: "matched", matchedAt: Date.now(), seed: h.seed, startAt: time ? lanStartAt(time, Date.now()) : shared(LAN_KEY)?.startAt ?? lanStartAt(0, Date.now()), opp: { name: h.name, team: h.team } });
         }
       } catch (e) {
         if (!signal.aborted) this.lanSet(code, { phase: "error", error: host && e?.name === "RelayTimeout" && shared(LAN_KEY)?.posted ? LAN_NOBODY : lanErrorText(e) });
@@ -1863,7 +1863,9 @@ export default class PokemonHerd extends View {
           const raid = ["egg", "battle"].includes(raidPhase(loadRaid(shared(RAID_KEY)), now));
           if (raid !== !!this.lanRaidHeld) { this.lanRaidHeld = raid; changed = true; } // ("Waiting for the raid…" on the strip meanwhile)
           const busy = !!this.visitor || raid || Object.entries(this.mons).some(([k, m]) => !k.startsWith("lan:") && m.battleUntil > now);
-          if (this.leader && ready && !busy) setShared(LAN_KEY, { ...room, phase: "playing", playAt: now });
+          // (At the time both agreed on: the friend's screen starts it then too.)
+          if (this.leader && ready && !busy && !(now < room.startAt)) setShared(LAN_KEY, { ...room, phase: "playing", playAt: now });
+          if (now < room.startAt) changed = true; // (its countdown)
           return changed;
         }
         this.lanRaidHeld = false;
@@ -5977,7 +5979,7 @@ export default class PokemonHerd extends View {
     }
     // A friend's battle: its line, top middle (waiting with the code, joining, what went wrong, the
     // result). Cancel closes the room; OK forgets what went wrong.
-    const lanSays = lanLine(shared(LAN_KEY), { raid: !!this.lanRaidHeld });
+    const lanSays = lanLine(shared(LAN_KEY), { raid: !!this.lanRaidHeld, now: Date.now() });
     if (lanSays) {
       const act = lanSays.act;
       root.child(h_flex().absolute().top(4).left(0).w(this.width).justify_center()

@@ -165,6 +165,11 @@ export const lanRecordOf = (records, name) => [own(records, name)?.w ?? 0, own(r
 
 // ---- on the strip (main.js): its line, a stranger's look drawn, the match as each screen plays it
 export const LAN_SAY_MS = 8000; // the result stays on the strip this long
+// Both screens start the match together: LAN_START_MS after the relay took the guest message (its
+// own clock, which both sides read off it), each having loaded its sprites by then. `time`: that
+// server time in seconds (0 unknown: from now). One whose strip is busy then starts once it's free.
+export const LAN_START_MS = 15000;
+export const lanStartAt = (time, now) => (Number.isFinite(time) && time > 0 ? time * 1000 + LAN_START_MS : now + LAN_START_MS);
 export const LAN_NOBODY = "No one came in 10 minutes";
 const ERROR_TEXT = {
   RoomMissing: "No room with that code", RoomTaken: "Someone's already in that room", RoomCancelled: "That room was closed",
@@ -185,7 +190,11 @@ export function lanLine(room, held = {}) {
     case "open": return { text: room.posted ? `Waiting · ${room.code}` : "Opening room…", act: "Cancel" };
     case "joining": return { text: `Joining ${room.code}…`, act: null };
     case "error": return { text: String(room.error ?? ERROR_TEXT.RelayTimeout), act: "OK" };
-    case "matched": return { text: held?.raid ? "Waiting for the raid…" : `Battling ${room.opp?.name ?? "your friend"}…`, act: null };
+    case "matched": {
+      if (held?.raid) return { text: "Waiting for the raid…", act: null };
+      const left = Number.isFinite(room.startAt) && Number.isFinite(held?.now) ? Math.ceil((room.startAt - held.now) / 1000) : 0;
+      return { text: `Battling ${room.opp?.name ?? "your friend"}${left > 0 ? ` in ${left}s` : ""}…`, act: null };
+    }
     case "playing": return null; // (nothing over the fight: their names say whose, the moves need the room)
     case "done": return room.result ? { text: String(room.result), act: null } : null;
     default: return null;
