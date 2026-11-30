@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { LAN_RELAY, LAN_MAX_BYTES, CODE_CHARS, newCode, parseCode, topicOf, rng, fighterOf, clampFighter, encodeMsg, decodeMsg, lanMatch, LAN_MAX_TURNS, withLanResult, lanRecordOf, lanErrorText, lanLine, lanPick, lanPlay, lanResultText, LAN_NOBODY } from "../mods/pokemon-herd/lan.js";
+import { sparTurns } from "../mods/pokemon-herd/spar.js";
 import { MAX_HEARTS } from "../mods/pokemon-herd/picks.js";
 import { EFFORT_PER_HEART } from "../mods/pokemon-herd/trainer.js";
 import { learnableOf } from "../mods/pokemon-herd/moves.js";
@@ -246,4 +247,25 @@ test("clampFighter: a Mega that doesn't exist is no fighter", () => {
 test("a fighter keyed by an Object prototype name is no fighter", async () => {
   const { clampFighter } = await import("../mods/pokemon-herd/lan.js");
   for (const key of ["__proto__", "constructor", "toString", "hasOwnProperty"]) assert.equal(clampFighter({ side: { key }, look: { dex: 6 } }), null, key);
+});
+
+test("winner stays: the one still out keeps all it had (stages, status, lock) till it leaves, and its Intimidate is said once", () => {
+  const f = (d, ab, moves = null) => clampFighter(fighterOf({ dex: d }, d, { key: d, hearts: 5, size: 1, effort: 1.05, moves, ab, megaAb: null, nfe: false }));
+  let checked = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const m = lanMatch([f(130, "intimidate"), f(10, ""), f(13, "")], [f(10, ""), f(11, ""), f(13, "")], seed);
+    const gy = m.meetings.filter((x) => x.h === 0);
+    if (gy.length < 2) continue;
+    assert.deepEqual(gy[0].result.entry.a, ["intimidate"], "in: Intimidate");
+    for (const x of gy.slice(1)) assert.deepEqual(x.result.entry.a, [], "still out: not again");
+    checked++;
+  }
+  assert.ok(checked > 0, "a Gyarados that stayed");
+  // A Swords Dance kept: what it rose to it still has against the next.
+  const sd = sparTurns({ key: 6, moves: ["Swords Dance"] }, { key: 10 }, rng(3), (x) => x, null, { rounds: 1 });
+  const atk = sd.stay.a.ab.st.atk;
+  assert.ok(atk > 0, "it rose");
+  const next = sparTurns({ key: 6, moves: ["Swords Dance"] }, { key: 11 }, rng(4), (x) => x, null, { rounds: 1, stay: { a: sd.stay.a } });
+  assert.ok(next.stay.a.ab.st.atk >= atk, "kept, and on from there");
+  assert.equal(sd.stay.a.ab.st.atk, atk, "the one handed in isn't changed");
 });

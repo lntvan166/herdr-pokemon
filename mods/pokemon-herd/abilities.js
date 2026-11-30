@@ -131,7 +131,8 @@ function raise(side, stat, n, said, by = side.ab) {
 // Returns the abilities that showed, each side's: { a: [keys], b: [keys] }.
 // `stages`: { a, b } each side's stages as they changed ([stat, n]: Intimidate's Atk −1, Defiant's
 // +2 after), for the words over it ("Atk↓").
-export function meet(a, b) {
+// `only` ("a" or "b"): just that one came in (the other was already out: its Intimidate isn't again).
+export function meet(a, b, only = null) {
   const said = { a: [], b: [], stages: { a: [], b: [] } };
   const scare = (x, y, sx, sy, gy) => {
     if (x.ab !== "intimidate") return;
@@ -148,8 +149,8 @@ export function meet(a, b) {
     }
     for (const k of Object.keys(was)) if (y.st[k] !== was[k]) gy.push([k, y.st[k] - was[k]]);
   };
-  scare(a, b, said.a, said.b, said.stages.b);
-  scare(b, a, said.b, said.a, said.stages.a);
+  if (only !== "b") scare(a, b, said.a, said.b, said.stages.b);
+  if (only !== "a") scare(b, a, said.b, said.a, said.stages.a);
   return said;
 }
 // Mega Evolving, as the games': it came in with its own ability (Gyarados' Intimidate, said as they

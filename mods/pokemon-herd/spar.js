@@ -60,17 +60,22 @@ export const STATUS_COLOR = { cnf: "#e070b0", par: "#f8d030", brn: "#f08030", ps
 // (PRIORITY) goes first whatever the Speed. Their abilities: `entry` { a, b } (ids) shown as they
 // meet (Intimidate…); a turn's `abil` (ids) the ones that touched its hit, each once a spar.
 // `opts` (a friend's battle, lan.js): `hp` { a, b } each one's health as it comes in (else full),
-// `rounds` the most rounds (else SPAR_TURNS). Everything else starts fresh either way.
+// `rounds` the most rounds (else SPAR_TURNS), `stay` { a?, b? } one still out from the meeting before
+// (a returned `stay` of its): as it was left, stages, status, lock, used item and all, and its coming-in
+// abilities (Intimidate, its Mega's) not again; only the one coming in has those.
 export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = null, opts = {}) {
   const side = { a: A, b: B }, hp = { a: opts?.hp?.a ?? 1, b: opts?.hp?.b ?? 1 };
   const maxRounds = opts?.rounds ?? SPAR_TURNS;
-  const st = { a: { stage: {} }, b: { stage: {} } }; // status, stat stages (multipliers)
+  const kept = (k) => opts?.stay?.[k] && JSON.parse(JSON.stringify(opts.stay[k]));
+  const [ka, kb] = [kept("a"), kept("b")];
+  const st = { a: ka?.st ?? { stage: {} }, b: kb?.st ?? { stage: {} } }; // status, stat stages (multipliers)
   const turns = [];
   // Their abilities: each one's side (stages of its own, as abilities.js keeps them).
-  const ab = { a: newSide(A.ab, hp.a, { item: A.held, nfe: A.nfe }), b: newSide(B.ab, hp.b, { item: B.held, nfe: B.nfe }) }; // (and what each holds)
-  const met = meet(ab.a, ab.b);
+  const ab = { a: ka ? { ...ka.ab, hp: hp.a } : newSide(A.ab, hp.a, { item: A.held, nfe: A.nfe }), b: kb ? { ...kb.ab, hp: hp.b } : newSide(B.ab, hp.b, { item: B.held, nfe: B.nfe }) }; // (and what each holds)
+  const met = meet(ab.a, ab.b, ka ? "b" : kb ? "a" : null);
   // Mega Evolved: in with its own ability (Intimidate), then its Mega's (`megaAb`), as the games'.
   for (const [k, o] of [["a", "b"], ["b", "a"]]) {
+    if (k === "a" ? ka : kb) continue; // (already Mega Evolved, the meeting before)
     const m1 = megaEvolve(ab[k], ab[o], side[k].megaAb);
     met[k].push(...m1.a); met[o].push(...m1.b);
     met.stages[k].push(...(m1.stages?.a ?? [])); met.stages[o].push(...(m1.stages?.b ?? []));
@@ -173,7 +178,8 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = n
   }
   const first = speedOf(A.key, A) >= speedOf(B.key, B) ? "a" : "b";
   const winner = hp.a === hp.b ? first : hp.a > hp.b ? "a" : "b";
-  return { turns, winner, hp, entry: { a: met.a, b: met.b }, entryStages: met.stages }; // (entryStages: Intimidate's Atk −1 on each)
+  return { turns, winner, hp, entry: { a: met.a, b: met.b }, entryStages: met.stages, // (entryStages: Intimidate's Atk −1 on each)
+    stay: { a: { st: st.a, ab: ab.a }, b: { st: st.b, ab: ab.b } } }; // (each as it's left, for winner stays)
 }
 
 // The record between two, today's only: { day, pairs: { "<who>|<who>": [wins of the first, of the

@@ -136,14 +136,16 @@ export function decodeMsg(text) {
 export const LAN_MAX_TURNS = 50;
 export function lanMatch(hostTeam, guestTeam, seed) {
   const meetings = [];
-  let h = 0, g = 0, hpH = 1, hpG = 1;
+  let h = 0, g = 0, hpH = 1, hpG = 1, stay = {};
   for (let i = 0; h < hostTeam.length && g < guestTeam.length; i++) {
-    const r = sparTurns(hostTeam[h].side, guestTeam[g].side, rng((seed + i) >>> 0), (m) => m, null, { hp: { a: hpH, b: hpG }, rounds: LAN_MAX_TURNS });
+    // (The one still out keeps all it had, stages, status, lock, till it leaves; its Intimidate isn't again.)
+    const { stay: left, ...r } = sparTurns(hostTeam[h].side, guestTeam[g].side, rng((seed + i) >>> 0), (m) => m, null, { hp: { a: hpH, b: hpG }, rounds: LAN_MAX_TURNS, stay });
     const winner = r.hp.a > r.hp.b ? "a" : r.hp.b > r.hp.a ? "b" : "a";
     meetings.push({ h, g, result: { ...r, winner } });
     const stayHp = r.hp[winner];
-    if (winner === "a") { g++; hpG = 1; if (stayHp > 0) hpH = stayHp; else { h++; hpH = 1; } }
-    else { h++; hpH = 1; if (stayHp > 0) hpG = stayHp; else { g++; hpG = 1; } }
+    stay = {};
+    if (winner === "a") { g++; hpG = 1; if (stayHp > 0) { hpH = stayHp; stay = { a: left.a }; } else { h++; hpH = 1; } }
+    else { h++; hpH = 1; if (stayHp > 0) { hpG = stayHp; stay = { b: left.b }; } else { g++; hpG = 1; } }
   }
   const hostWon = g >= guestTeam.length;
   return { meetings, winner: hostWon ? "host" : "guest", left: hostWon ? Math.max(1, hostTeam.length - h) : guestTeam.length - g };
