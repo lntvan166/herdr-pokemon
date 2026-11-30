@@ -202,3 +202,47 @@ test("HTTP 429 on the poll: RelayBusy", async () => {
   await assert.rejects(r.listen("t", { until: w.now() + 60000 }, () => false), RelayBusy);
   assert.equal(w.reqs.length, 1);
 });
+
+test("a socket that connects after the cap is closed, not left subscribed", async () => {
+  const w = world();
+  let late;
+  const connectWs = () => new Promise((res) => { late = res; });
+  const r = makeRelay({ fetch: w.fetch, connectWs, now: w.now, sleep: w.sleep });
+  await r.publish("t", { lan: 1, k: "cancel" });
+  await r.listen("t", { until: w.now() + 60000 }, () => true);
+  let closed = false;
+  late({ read: () => new Promise(() => {}), write() {}, close() { closed = true; } });
+  await w.sleep(1);
+  assert.ok(closed);
+});
+
+test("read() answering null falls back to the poll, which delivers", async () => {
+  const w = world(), r = makeRelay({ fetch: w.fetch, connectWs: async () => ({ read: async () => null, write() {}, close() {} }), now: w.now, sleep: w.sleep });
+  await r.publish("t", { lan: 1, k: "cancel" });
+  let got = 0;
+  await r.listen("t", { until: w.now() + 60000 }, () => ++got === 1);
+  assert.equal(got, 1);
+  assert.ok(w.polls.length >= 1);
+});
+
+test("an ArrayBuffer frame is read like a string", async () => {
+  const w = world(), r = w.relay();
+  const done = r.listen("t", { until: w.now() + 60000 }, () => true);
+  await w.sleep(50);
+  const e = { id: "z1", time: 1, event: "message", message: JSON.stringify({ lan: 1, k: "cancel" }) };
+  const u8 = new TextEncoder().encode(JSON.stringify(e));
+  w.sockets[0].push(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength));
+  await done;
+  assert.equal(w.polls.length, 0, "heard on the socket, no poll");
+});
+
+test("a socket that only yields frames nobody understands: the poll takes over within about LAN_POLL_MS", async () => {
+  const w = world();
+  const connectWs = async () => ({ read: async () => { await w.sleep(100); return "garbage"; }, write() {}, close() {} });
+  const r = makeRelay({ fetch: w.fetch, connectWs, now: w.now, sleep: w.sleep });
+  await r.publish("t", { lan: 1, k: "cancel" });
+  const start = w.now();
+  await r.listen("t", { until: start + 60000 }, () => true);
+  assert.ok(w.now() - start <= LAN_POLL_MS + 1500, `took ${w.now() - start}`);
+  assert.ok(w.polls.length >= 1);
+});

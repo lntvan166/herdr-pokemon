@@ -20,7 +20,10 @@ const ABORT = { end: "abort" }, TIME = { end: "time" }, FAIL = { end: "fail" };
 // Bytes from a socket → text. QuickJS has no Buffer.
 const textOf = (d) => {
   if (typeof d === "string") return d;
-  try { return decodeURIComponent(escape(String.fromCharCode(...d))); } catch { return ""; }
+  try {
+    const b = d instanceof ArrayBuffer ? new Uint8Array(d) : d;
+    return decodeURIComponent(escape(String.fromCharCode(...b)));
+  } catch { return ""; }
 };
 // One ntfy event (an object) → { id, time, message } if it's a message, else null.
 const eventOf = (o) => (o && o.event === "message" && typeof o.id === "string" && typeof o.message === "string" ? { id: o.id, time: Number(o.time) || 0, message: o.message } : null);
@@ -80,20 +83,31 @@ export function makeRelay({ fetch, connectWs, now, sleep }) {
     // The socket: backlog since `since`, then live. Any failure just falls through to the poll.
     let sock = null;
     try {
-      const c = await wait(connectWs(`${LAN_RELAY.replace(/^http/, "ws")}/${topic}/ws?since=${encodeURIComponent(since)}`), LAN_POLL_MS);
+      const conn = connectWs(`${LAN_RELAY.replace(/^http/, "ws")}/${topic}/ws?since=${encodeURIComponent(since)}`);
+      const c = await wait(conn, LAN_POLL_MS);
       if (c.v) sock = c.v;
-      else if (c === ABORT) return;
-      else over(c);
+      else {
+        // Gave up on it, but it may still open: close it then, or it stays subscribed (ntfy caps those per IP).
+        conn.then((s) => { try { s.close(); } catch { /* gone */ } }, () => {});
+        if (c === ABORT) return;
+        over(c);
+      }
     } catch (e) { if (e instanceof RelayTimeout) throw e; }
     if (sock) {
       try {
+        // ntfy sends an "open" event first; a socket that says nothing it understands within
+        // LAN_POLL_MS isn't one to wait on for ten minutes.
+        const t0 = now();
+        let heard = false;
         for (;;) {
-          const r = await wait(sock.read());
+          if (!heard && now() - t0 >= LAN_POLL_MS) break;
+          const r = await wait(sock.read(), heard ? Infinity : Math.max(1, LAN_POLL_MS - (now() - t0)));
           if (r === ABORT) return;
           over(r);
-          if (r === FAIL) break;
+          if (r === FAIL || r.v == null) break;
           let o = null;
           try { o = JSON.parse(textOf(r.v)); } catch { /* not ours */ }
+          if (o && typeof o === "object" && typeof o.event === "string") heard = true;
           const e = eventOf(o);
           if (e && deliver(e)) return;
         }
