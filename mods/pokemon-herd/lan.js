@@ -6,7 +6,7 @@
 import { sparTurns } from "./spar.js";
 import { MAX_HEARTS } from "./picks.js";
 import { EFFORT_PER_HEART, NATURES, isFormKey } from "./trainer.js";
-import { WALKABLE } from "./dex.js";
+import { WALKABLE, hasForm } from "./dex.js";
 import { ABILITY_KEYS } from "./ability-data.js";
 import { megaAbility, BATTLE_ITEMS } from "./abilities.js";
 import { ITEMS } from "./items.js";
@@ -141,3 +141,61 @@ export function withLanResult(records, name, won) {
   return Object.fromEntries([...kept, [name, next]].slice(-MAX_NAMES));
 }
 export const lanRecordOf = (records, name) => [own(records, name)?.w ?? 0, own(records, name)?.l ?? 0];
+
+// ---- on the strip (main.js): its line, a stranger's look drawn, the match as each screen plays it
+export const LAN_SAY_MS = 8000; // the result stays on the strip this long
+export const LAN_NOBODY = "No one came in 10 minutes";
+const ERROR_TEXT = {
+  RoomMissing: "No room with that code", RoomTaken: "Someone's already in that room", RoomCancelled: "That room was closed",
+  RelayBusy: "The relay is busy, try again later", RelayTimeout: "Lost touch with the other side",
+};
+// What went wrong (lan-relay.js's errors, by name: that file imports this one) → the strip's words.
+// Anything else (the network gone, the relay answering 500) is as good as lost touch.
+export function lanErrorText(e) {
+  if (e?.name === "VersionMismatch") return `You both need the same version (you ${e.mine}, them ${e.theirs})`;
+  return typeof e?.name === "string" && Object.hasOwn(ERROR_TEXT, e.name) ? ERROR_TEXT[e.name] : ERROR_TEXT.RelayTimeout;
+}
+
+// The room as the strip says it: { text, act } (act: the word to click, or null), or null for none.
+// The code only once the host message is up: a friend typing it sooner finds no room.
+export function lanLine(room) {
+  switch (room?.phase) {
+    case "open": return { text: room.posted ? `Waiting · ${room.code}` : "Opening room…", act: "Cancel" };
+    case "joining": return { text: `Joining ${room.code}…`, act: null };
+    case "error": return { text: String(room.error ?? ERROR_TEXT.RelayTimeout), act: "OK" };
+    case "matched": case "playing": return { text: `Battling ${room.opp?.name ?? "your friend"}…`, act: null };
+    case "done": return room.result ? { text: String(room.result), act: null } : null;
+    default: return null;
+  }
+}
+
+// A fighter's look → a pick the strip can draw. A form its species doesn't have (a stranger's
+// look.form is any short word, "__proto__" too) draws as its plain sprite; its Mega on when it
+// fights as one, never by its agent's status (it has none).
+export function lanPick(look) {
+  const dex = look?.dex;
+  const form = typeof look?.form === "string" && hasForm(dex, look.form) ? look.form : null;
+  const mega = !form && typeof look?.mega === "string";
+  return {
+    dex, ...(form ? { form } : {}), ...(look?.shiny === true ? { shiny: true } : {}),
+    ...(look?.gender === "m" || look?.gender === "f" ? { gender: look.gender } : {}),
+    ...(typeof look?.nick === "string" && look.nick ? { nick: look.nick } : {}),
+    ...(look?.alpha === true ? { alpha: true } : {}), ...(look?.shadow === true ? { shadow: true } : {}),
+    ...(num(look?.size) ? { size: look.size } : {}), mega: mega ? "on" : "off", ...(mega && look.mega ? { megaKind: look.mega } : {}),
+  };
+}
+
+// The match a room plays: both teams as the friend's screen has them (each through decodeMsg, yours
+// too), three rounds from the host's seed (the host side a), and how it went for you (`score`
+// yours first). null when it isn't a room to play.
+export function lanPlay(room) {
+  if (!room?.opp || (room.role !== "host" && room.role !== "guest") || !num(room.seed)) return null;
+  const host = room.role === "host", seed = room.seed >>> 0;
+  const as = (k, name, team) => decodeMsg(encodeMsg({ lan: 1, k, ver: "", name: trainerName(name) || "?", team, seed, id: "x" }))?.team ?? null;
+  const mine = as(room.role, room.name, room.team), theirs = as(host ? "guest" : "host", room.opp.name, room.opp.team);
+  if (!mine || !theirs) return null;
+  const match = host ? lanMatch(mine, theirs, seed) : lanMatch(theirs, mine, seed);
+  return { mine, theirs, match, host, won: (match.winner === "host") === host, score: host ? match.score : [match.score[1], match.score[0]] };
+}
+// "You won 2–1 · vs Mai 5–3": the winner's score first, then your record with them.
+export const lanResultText = (play, opp, [w, l]) => `${play.won ? "You" : opp} won ${Math.max(...play.score)}–${Math.min(...play.score)} · vs ${opp} ${w}–${l}`;

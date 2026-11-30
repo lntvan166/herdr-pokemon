@@ -23,6 +23,10 @@ const LAN_KEY = `${MOD}-lan`;
 const LAN_NAME_KEY = `${MOD}-lan-name`; // your trainer name, as typed once (never the machine's user name: it goes to a public relay)
 const LAN_RECORDS_KEY = `${MOD}-lan-records`; // matches won and lost by the other trainer's name (lan.js withLanResult)
 const LAN_BUSY = ["open", "joining", "matched", "playing"]; // a room in progress: no second one
+// The relay a friend's battle goes through: ntfy.sh, sleeping with the task's own cx (a mod has no
+// timers of its own); the tests hand in theirs (globalThis.__lanRelay).
+const lanRelay = (cx) => globalThis.__lanRelay ?? makeRelay(ntfyDeps((ms) => cx.sleep(ms)));
+const lanHolds = () => ["matched", "playing"].includes(shared(LAN_KEY)?.phase); // a match about to play, or playing: nothing new comes on the strip
 const GUIDE_KEY = `${MOD}-guide-seen`; // Settings opened once: it opens on the Guide that time
 const COPIES = new Map(); // every strip copy ticking, for leaderOf (the module is shared by copies)
 if (globalThis.__freezePicks) globalThis.__copies = COPIES; // (tests: cleared for each, a view the strip that counts)
@@ -83,7 +87,8 @@ import { statsFull, damage, moveHow, OWN_TAKE, hpRatio, effectOn, sixStats, game
 import { effortOf, speedOf, healthNow, healed, baitFor, AUTO_BAIT, withEvolved, hitWild, hitBack, typesOf, bestType, bestEffect, fighterKey, isFormKey, RED, OVERKILL, OVERKILL_GREEN, OWN_REST, ALPHA_SIZE, dayOf, LEGENDARY, BALLS, BAIT, LEGEND_THROWS, purse, PURSE_CHANCE, TIP, allowance, isLegendary, isLocked, wildPick, throwBall, ballFor, catchChance, natureOf, natureMul, caughtPick, loadDex, withSeen, withCaught, shinyUnlocked, dueGoals, nextGoal, goalText, dexByRegion, DEX_TOTAL, DEX_GOALS, trainerEntries, trainerKeys, openEntries, loadDaily, progress, taskText, taskPay, payText, recapText, BONUS, NATURES } from "./trainer.js";
 import { wrapRow, exitX, entryX, wrapOk, clearWalk } from "./wrap.js";
 import { sparTurns, withResult, recordOf, whoOf, NOTE_TEXT, STATUS_COLOR, SIDE_EFFECTS } from "./spar.js";
-import { newCode, parseCode, fighterOf, clampFighter, trainerName } from "./lan.js";
+import { newCode, parseCode, fighterOf, clampFighter, trainerName, LAN_ROOM_MS, LAN_STEP_MS, LAN_SAY_MS, LAN_NOBODY, lanErrorText, lanLine, lanPick, lanPlay, lanResultText, withLanResult, lanRecordOf } from "./lan.js";
+import { makeRelay, ntfyDeps, hostRoom, joinRoom, RelayTimeout } from "./lan-relay.js";
 const STAGE_STATS = ["atk", "def", "spa", "spd", "spe"];
 import { duel } from "./react.js";
 import { reactionAnim, focusEdge, onFocus, onStatus, onSeason, onFidget, onCelebrate, battle, battleSpots, reactIcon, sparPair, teasePair, attackPair, teaseSpot, onPoke, TEASE_GAP, shaken, dropTarget, onDizzy, SPAR_GAP, onCombo, COMBO_GAP, onStir, sleepAfter, effectiveMood, pose, megaShown } from "./react.js";
@@ -103,6 +108,10 @@ const NAME_GAP = 100; // one stepping out of a trainer's or a raid boss's way: r
 const WRAP_CHANCE = 0.3; // with rows: how often a walk goes off the edge onto the next row
 const OFF = 40; // how far past the edge it walks before it turns up on the next row
 const EDGE = 28; // how close to the strip's edges a Pokémon walks (its tag has its own layer)
+// A friend's battle on the strip (lanShow): each team's places either side of the middle (the
+// first nearest), the band kept clear for it, how fast they walk, the pause between beats, and
+// how long the sprites are waited on before it starts anyway.
+const LAN_HOME = 150, LAN_APART = 50, LAN_BAND = LAN_HOME + 2 * LAN_APART + 30, LAN_SPEED = 105, LAN_PAUSE_MS = 700, LAN_LOAD_MS = 10000;
 const LABEL_H = 18; // name tag under the feet
 const TAG_LINES = 2; // lines kept under each row for names: fixed, so the ground lines never move
 const FEET = 24; // ground line, px above the strip's bottom
@@ -963,8 +972,8 @@ let settingsMemo = null;
 const settingsNow = () => {
   const now = Date.now();
   // (Read at most every 250 ms: asked many times a tick, a read each time doubled the tick, 26 → 54 ms.
-  // A change here, setSetting, shows at once; one from another window within 250 ms.)
-  if (!settingsMemo || now - settingsMemo.at >= 250) settingsMemo = { at: now, s: loadSettings(shared(SETTINGS_KEY)) };
+  // A change here, setSetting, shows at once; one from another window within 250 ms; the clock set back, at once.)
+  if (!settingsMemo || Math.abs(now - settingsMemo.at) >= 250) settingsMemo = { at: now, s: loadSettings(shared(SETTINGS_KEY)) };
   return settingsMemo.s;
 };
 const setSetting = (key, value) => { const s = withSetting(settingsNow(), key, value); settingsMemo = null; setShared(SETTINGS_KEY, s); };
@@ -1686,6 +1695,174 @@ export default class PokemonHerd extends View {
     setShared(VISITOR_KEY, sig === "none" ? null : { at: Date.now(), v: JSON.parse(JSON.stringify({ ...v, fight: null, throw: null, hpLost: undefined, blink: undefined, sentOut: undefined })) });
   }
 
+  // ---- Battle a friend (lan.js, lan-relay.js): the room the Box asked for (LAN_KEY) ----
+  // Its relay side, by the strip that counts: one run a room (opened, or joined), stopped when the
+  // room goes (Cancel: hostRoom posts a cancel on its way out), what came of it written back. A
+  // room a reload left is taken up again while it may still be (an open one already posted is
+  // listened to, not posted twice), and said lost once it can't.
+  lanRoom(now, cx) {
+    const room = shared(LAN_KEY), run = this.lanRun;
+    if (run && room?.code !== run.code) { run.signal.aborted = true; this.lanRun = null; }
+    if (!room || !this.leader) return;
+    // The result said long enough: done with. (One that never played out, after ten minutes too.)
+    if ((room.phase === "done" && now - (room.doneAt ?? 0) > LAN_SAY_MS) || (room.phase === "playing" && now - (room.playAt ?? 0) > LAN_ROOM_MS)) { setShared(LAN_KEY, null); return; }
+    const host = room.phase === "open", code = room.code;
+    if ((!host && room.phase !== "joining") || this.lanRun) return;
+    if (!(now - room.at <= (host ? LAN_ROOM_MS : LAN_STEP_MS))) { this.lanSet(code, { phase: "error", error: host ? LAN_NOBODY : lanErrorText(new RelayTimeout()) }); return; }
+    const signal = { aborted: false };
+    this.lanRun = { code, signal };
+    cx.spawn(async (cx) => {
+      const relay = lanRelay(cx), { name, team } = room;
+      try {
+        if (host) {
+          const until = relay.now() + Math.max(0, room.at + LAN_ROOM_MS - Date.now());
+          const { guest } = await hostRoom(relay, { code, name, team, seed: room.seed, ver: VERSION, resume: !!room.posted, signal, until },
+            (st) => { if (st === "waiting" && !signal.aborted) { this.lanSet(code, { posted: true }); cx.notify(); } });
+          this.lanSet(code, { phase: "matched", opp: { name: guest.name, team: guest.team } });
+        } else {
+          // joinRoom keeps no clock of its own: given up LAN_STEP_MS after it was asked for.
+          const late = cx.sleep(Math.max(0, room.at + LAN_STEP_MS - Date.now())).then(() => { throw new RelayTimeout(); });
+          const { host: h } = await Promise.race([joinRoom(relay, { code, name, team, ver: VERSION, id: Math.random().toString(36).slice(2, 12) }), late]);
+          this.lanSet(code, { phase: "matched", seed: h.seed, opp: { name: h.name, team: h.team } });
+        }
+      } catch (e) {
+        if (!signal.aborted) this.lanSet(code, { phase: "error", error: host && e?.name === "RelayTimeout" ? LAN_NOBODY : lanErrorText(e) });
+      } finally {
+        if (this.lanRun?.signal === signal) this.lanRun = null;
+      }
+      cx.notify();
+    });
+  }
+  // The room, while it is still this one and still opening or joining, with `next` written over it.
+  lanSet(code, next) {
+    const r = shared(LAN_KEY);
+    if (r?.code === code && (r.phase === "open" || r.phase === "joining")) setShared(LAN_KEY, { ...r, ...next });
+  }
+  // Cancel (a room open) or OK (what went wrong said): the room forgotten. The strip that runs it
+  // sees it gone and stops (an open one posts its cancel).
+  lanDrop() {
+    if (this.lanRun) { this.lanRun.signal.aborted = true; this.lanRun = null; }
+    setShared(LAN_KEY, null);
+  }
+  // The six drawn with the agents while a friend's battle is on: { address, status, lanTag }.
+  lanAgents() {
+    const s = this.lanShown;
+    return s && !["load", "gone"].includes(s.step) ? Object.keys(s.picks).filter((k) => this.mons?.[k]).map((address) => ({ address, status: "idle", lanTag: s.tags[address] })) : [];
+  }
+
+  // The match on this strip. Each copy plays it; the counting one moves the room on and keeps the
+  // record (once). Once the strip is free (no visitor, no other battle) and their sprites are in,
+  // both teams walk in, yours from the left; three rounds one after another, each pair meeting in
+  // the middle for a spar's battle (duelOn, its turns lanPlay's); the result; and they walk off.
+  // Their mons live in this.mons as the agents' do (`live` keeps them). → whether to redraw.
+  lanShow(now, cx, duelOn, live) {
+    const room = shared(LAN_KEY);
+    let s = this.lanShown;
+    if (s && s.code !== room?.code) { this.lanShown = null; return true; } // the room gone: they go with it
+    if (!room || !["matched", "playing", "done"].includes(room.phase) || (!s && room.phase === "done")) return false;
+    if (!s) {
+      const play = lanPlay(room);
+      if (!play) { if (this.leader) setShared(LAN_KEY, { ...room, phase: "error", error: lanErrorText(null) }); return false; }
+      const picks = {}, tags = {};
+      for (const [who, team] of [["me", play.mine], ["them", play.theirs]]) {
+        team.forEach((f, i) => {
+          const k = `lan:${who}:${i}`, p = (picks[k] = lanPick(f.look)), name = p.nick ?? fullName(p.dex, p.form);
+          tags[k] = who === "me" ? name : `${room.opp.name}: ${name}`;
+        });
+      }
+      s = this.lanShown = { code: room.code, play, picks, tags, step: "load", at: now, i: 0, next: 0 };
+    }
+    const addrs = Object.keys(s.picks), hi = Math.max(EDGE, this.width - EDGE), mid = this.width / 2;
+    if (!["load", "gone"].includes(s.step)) {
+      if (addrs.some((k) => !this.mons[k])) { s.step = "gone"; return true; }
+      for (const k of addrs) live.add(k);
+    }
+    const mine = (k) => k.startsWith("lan:me:");
+    const home = (k) => clamp(mid + (mine(k) ? -1 : 1) * (LAN_HOME + Number(k.split(":")[2]) * LAN_APART), EDGE, hi);
+    const walk = (k, to) => {
+      const m = this.mons[k];
+      if (Math.abs(to - m.x) < 1) return;
+      Object.assign(m, { from: m.x, target: to, dir: to > m.x ? "r" : "l", start: now, dur: (Math.abs(to - m.x) / LAN_SPEED) * 1000, moving: true });
+    };
+    const still = () => addrs.every((k) => !this.mons[k].moving);
+    let changed = false;
+    // Their walks end, their reactions run out (what the agents' loop does for theirs).
+    if (s.step !== "load") {
+      for (const k of addrs) {
+        const m = this.mons[k];
+        if (!m) continue;
+        if (m.moving && now >= m.start + m.dur) { m.x = m.target; m.moving = false; m.backstep = false; changed = true; }
+        if (m.react && now >= m.react.until) { m.react = null; changed = true; }
+        if (m.react) changed = true;
+      }
+    }
+    const [me, them] = [`lan:me:${s.i}`, `lan:them:${s.i}`];
+    switch (s.step) {
+      case "load": {
+        for (const p of Object.values(s.picks)) { this.want(p, cx); if (p.mega === "on") this.want(p, cx, true); }
+        const ready = now - s.at > LAN_LOAD_MS || Object.values(s.picks).every((p) => (p.mega === "on" ? [false, true] : [false]).every((mg) => {
+          const v = this.sprites[spriteKey(dressed(p), mg)];
+          return !!v && v !== "loading";
+        }));
+        if (room.phase === "matched") {
+          const busy = !!this.visitor || Object.entries(this.mons).some(([k, m]) => !k.startsWith("lan:") && m.battleUntil > now);
+          if (this.leader && ready && !busy) setShared(LAN_KEY, { ...room, phase: "playing", playAt: now });
+          return false;
+        }
+        if (!ready) return false;
+        for (const k of addrs) {
+          const x = mine(k) ? -OFF : this.width + OFF;
+          // Drawn as it fights from the first (its Mega too): no Mega Evolving on the way.
+          this.mons[k] = { x, from: x, target: x, dir: mine(k) ? "r" : "l", moving: false, start: now, dur: 1, pauseUntil: Infinity, mood: "idle", status: "idle", react: null, awakeUntil: Infinity, row: 0, mega: megaShown(s.picks[k], "idle") };
+          walk(k, home(k));
+          live.add(k);
+        }
+        s.step = "in";
+        return true;
+      }
+      case "in": if (still()) { s.step = "walk"; s.next = now + LAN_PAUSE_MS; } break;
+      // The i-th of each meets in the middle, as far apart as their moves need.
+      case "walk": if (now >= s.next) {
+        const gap = fightGap(this.drawnWidth(s.picks[me], "idle"), this.drawnWidth(s.picks[them], "idle"));
+        walk(me, mid - gap / 2);
+        walk(them, mid + gap / 2);
+        s.step = "meet";
+        changed = true;
+      } break;
+      // The host's is side a (both screens play the same turns).
+      case "meet": if (still()) {
+        const [a, b] = s.play.host ? [me, them] : [them, me];
+        const [fa, fb] = s.play.host ? [s.play.mine[s.i], s.play.theirs[s.i]] : [s.play.theirs[s.i], s.play.mine[s.i]];
+        duelOn(this.mons[a], this.mons[b], s.picks[a], s.picks[b], fa.side.key, fb.side.key, s.play.match.rounds[s.i], "idle", "idle");
+        s.next = Math.max(this.mons[a].react.until, this.mons[b].react.until) + LAN_PAUSE_MS;
+        s.step = "fight";
+        changed = true;
+      } break;
+      case "fight": if (now >= s.next) {
+        walk(me, home(me));
+        walk(them, home(them));
+        s.i++;
+        s.step = s.i < s.play.match.rounds.length ? "back" : "end";
+        changed = true;
+      } break;
+      case "back": if (still()) { s.step = "walk"; s.next = now + LAN_PAUSE_MS; } break;
+      case "end": if (still()) {
+        if (this.leader && room.phase === "playing") {
+          const opp = room.opp.name, recs = withLanResult(shared(LAN_RECORDS_KEY), opp, s.play.won);
+          setShared(LAN_RECORDS_KEY, recs);
+          setShared(LAN_KEY, { ...room, phase: "done", doneAt: now, result: lanResultText(s.play, opp, lanRecordOf(recs, opp)) });
+          changed = true;
+        } else if (room.phase === "done") {
+          for (const k of addrs) walk(k, mine(k) ? -OFF : this.width + OFF);
+          s.step = "off";
+          changed = true;
+        }
+      } break;
+      case "off": if (still()) { s.step = "gone"; changed = true; } break;
+    }
+    return changed;
+  }
+
   // Visitors (Settings → Visitors): now and then a wild Pokémon nobody has walks across a row,
   // edge to edge, and is gone. Idle ones near it turn to watch it go by. Returns whether to redraw.
   visit(list, ids, g, now, cx) {
@@ -1735,6 +1912,7 @@ export default class PokemonHerd extends View {
     this.legendSeen = legend;
     // A raid on: no other visitors meanwhile (its boss is the one to watch).
     const raidOn = ["egg", "battle"].includes(raidPhase(loadRaid(shared(RAID_KEY)), now));
+    const lanOn = lanHolds(); // a friend's battle about to play, or playing: nobody new
     // Only the leader's strip has wild ones: one per window, each catchable, made one Azure Flute
     // or Honey a catch per window.
     // The Battle Tower climbing: its trainers only, one after another (the next TOWER_NEXT_MS
@@ -1764,7 +1942,7 @@ export default class PokemonHerd extends View {
       v.leg = (v.leg ?? 0) + 1;
       return true;
     }
-    if (!v && tower && !raidOn && this.leader && now >= tower.nextAt) { // (a raid first: the climb waits)
+    if (!v && tower && !raidOn && !lanOn && this.leader && now >= tower.nextAt) { // (a raid first: the climb waits)
       const megaOf = (d) => megaForm(d)?.kind ?? null;
       const tr = towerTrainer(Math.random, now, tower.wins + 1, { megaOf });
       const pick = trainerMon(tr.team[0]);
@@ -1778,7 +1956,7 @@ export default class PokemonHerd extends View {
       this.towerFighter = null;
       this.want(pick, cx);
     }
-    if (!v && now >= this.visitAt && !raidOn && !tower && this.leader) {
+    if (!v && now >= this.visitAt && !raidOn && !lanOn && !tower && this.leader) {
       let pick = wildPick(new Set(Object.values(ids).map((p) => p.dex)), Math.random, { legend: !!this.legendNext, shinyOdds: charmOdds(), caught: new Set(pokedex().caught), ...this.lure() });
       this.legendNext = false;
       if (outbreak) pick = outbreakPick(pick, outbreak);
@@ -3419,6 +3597,7 @@ export default class PokemonHerd extends View {
     // One strip counts (jobs, finds, hunger, Berries, gifts, new agents' Pokémon): the leader.
     this.me ??= `${now}-${Math.random().toString(36).slice(2, 8)}`;
     this.leader = leaderOf(COPIES, this.me, now, 3000, !!this.sized);
+    this.lanRoom(now, cx); // a friend's battle asked for in the Box: its room on the relay
     // A new player (no Pokémon saved yet, the first time): their agents as cards in the sidebar.
     if (this.leader && !shared(CARDS_KEY)) {
       setShared(CARDS_KEY, now);
@@ -3568,7 +3747,9 @@ export default class PokemonHerd extends View {
     const tz = this.visitor;
     const fightZone = tz?.trainer?.waited && !tz.trainer.beaten && !tz.trainer.leaving && Number.isFinite(tz.x)
       ? { row: Math.min(tz.row ?? 0, (g ? g.rows : 1) - 1), lo: tz.x - MAX_GAP - 50 * scaleOf(), hi: this.width + OFF, fighter: tz.trainer.fighter } : null;
-    const zones = [bossZone && { ...bossZone, row: 0 }, fightZone].filter(Boolean);
+    // A friend's battle on: the middle of the first row is theirs (lanShow).
+    const lanZone = this.lanShown && !["load", "gone"].includes(this.lanShown.step) ? { row: 0, lo: this.width / 2 - LAN_BAND, hi: this.width / 2 + LAN_BAND } : null;
+    const zones = [bossZone && { ...bossZone, row: 0 }, fightZone, lanZone].filter(Boolean);
     // Where `x` (on `row`) steps to, out of any zone there: to the nearer side that's in the strip.
     const clearOf = (x, row = 0) => {
       for (const z of zones) {
@@ -3789,26 +3970,12 @@ export default class PokemonHerd extends View {
     }, console.log, now, this.errSeen);
     const hasOf = (meta) => new Set(Object.keys(meta?.react ?? {}));
     const msFor = (meta) => (name) => meta.react[name].ms;
-    // A battle between two agents' Pokémon (react.js battle): what each can do, and its type.
-    // `friend`: friendship both gain besides (a spar of their own, one set up by a drop), saved
-    // with the result in one write (each write redraws every mod in every window).
-    const fight = (a1, m1, a2, m2, friend = 0) => {
-      // Each fights as it will look (its Mega, for a battle; its regional form): its special move is
-      // its type that does most to the other (fx.js draws it; Mega Charizard X's fire is blue).
-      const keyOf = (a) => {
-        const p = ids[a.address];
-        return p ? fighterKey(p.dex, { form: p.form, mega: megaShown(p, "working") ? (megaForm(p.dex, p.megaKind)?.kind ?? "") : null }) : 0;
-      };
-      const [k1, k2] = [keyOf(a1), keyOf(a2)];
-      const side = (a, k, o) => {
-        const meta = this.spriteFor(ids[a.address], a.status);
-        const move = k && o ? { ...this.boosted(pickMove(k, o, Math.random, { targetSize: ids[(a === a1 ? a2 : a1).address]?.size, moves: chosenFor(ids[a.address], k), weather: this.boostNow().id })), blue: k === "6mX" } : null; // its move (moves.js), named
-        return { has: hasOf(meta), msOf: msFor(meta), icon: TYPE_ICON[typeOf(ids[a.address]?.dex)] ?? "⭐", ...(move ? { move } : {}) };
-      };
-      // Too close: they hop apart first (a quick slide, facing each other), then battle, room
-      // between them for their moves by their sizes (fx.js fightGap).
-      const spots = battleSpots(m1.x, m2.x, EDGE, hiFor(this.width),
-        fightGap(this.drawnWidth(ids[a1.address], a1.status), this.drawnWidth(ids[a2.address], a2.status)));
+    // Where two about to battle stand: too close, they hop apart first (a quick slide, facing each
+    // other), room between them for their moves by their sizes (fx.js fightGap). And how long it
+    // waits on either Mega Evolving for it (it was fought under it), longer when its Mega sprites
+    // aren't in yet (asked for now).
+    const squareUp = (m1, m2, p1, p2, st1, st2) => {
+      const spots = battleSpots(m1.x, m2.x, EDGE, hiFor(this.width), fightGap(this.drawnWidth(p1, st1), this.drawnWidth(p2, st2)));
       const BACK = 350;
       const back = Math.abs(spots.ax - m1.x) >= 4 || Math.abs(spots.bx - m2.x) >= 4;
       for (const [m, to] of [[m1, spots.ax], [m2, spots.bx]]) {
@@ -3821,46 +3988,71 @@ export default class PokemonHerd extends View {
         m.moving = true;
         m.backstep = true;
       }
-      // Either Mega Evolving for it: the battle waits till that's done (it was fought under it),
-      // longer when its Mega sprites aren't in yet (asked for now).
       let wait = 0;
-      for (const [a, m] of [[a1, m1], [a2, m2]]) {
-        const p = ids[a.address];
+      for (const [p, m] of [[p1, m1], [p2, m2]]) {
         if (!p || !megaShown(p, "working") || m.mega) continue;
         const ready = !!this.sprites[spriteKey(dressed(p), true)]?.walkR;
         if (!ready) this.want(p, cx, true);
         wait = Math.max(wait, MEGA_SHORT.burst + (ready ? 500 : 1800));
       }
+      return { spots, at: back ? { ...spots, back: BACK } : spots, wait };
+    };
+    // A real battle played on the strip (react.js duel): `result` is spar.js's (sparTurns), side a
+    // m1's; p1, p2 the picks drawn, k1, k2 the keys they fight as. A spar between agents and a
+    // friend's battle (lanShow) both. Each one's moves, health and the game's words over it; the
+    // winner's "won!" (a spar adds the pair's record). → { spots, wm }.
+    const duelOn = (m1, m2, p1, p2, k1, k2, result, st1 = "working", st2 = "working") => {
+      const { spots, at, wait } = squareUp(m1, m2, p1, p2, st1, st2);
+      const side = (p, st) => { const meta = this.spriteFor(p, st); return { has: hasOf(meta), msOf: msFor(meta), icon: TYPE_ICON[typeOf(p?.dex)] ?? "⭐" }; };
+      for (const tn of result.turns) if (tn.move) { tn.move.blue = (tn.by === "a" ? k1 : k2) === "6mX"; if (tn.abil) { const pro = tn.abil.find((x) => PRO_KEY.test(x)); if (pro) tn.move.pro = sayName(pro); tn.move.abil = tn.abil.filter((x) => !PRO_KEY.test(x)).map(sayName).filter(Boolean); } } // (Protean: with its move's name, over it, not with its blow over the other) // Mega Charizard X's blue fire (a turn it lost has no move); the abilities on its hit
+      // Their abilities as they meet (Intimidate…): over each one's head first, on their own,
+      // the battle held back that long (as with a wild one).
+      const fellOn = (k) => (result.entryStages?.[k]?.length ? [stageWords(result.entryStages[k])] : []); // (Intimidate's "Atk↓" over the one it fell on)
+      const entryNames = { a: [...result.entry.a.map(sayName).filter(Boolean), ...fellOn("a")], b: [...result.entry.b.map(sayName).filter(Boolean), ...fellOn("b")] };
+      const entryMs = entryNames.a.length || entryNames.b.length ? ENTRY_MS : 0;
+      duel(m1, m2, side(p1, st1), side(p2, st2), now + wait + entryMs, result, at);
+      for (const m of [m1, m2]) m.awakeUntil = Math.max(m.awakeUntil ?? 0, (m.react?.until ?? now) + 5000); // awake through the spar (as with a wild one)
+      for (const [m, mine, theirs] of [[m1, p1, p2], [m2, p2, p1]]) {
+        const steps = m.react.seq.filter((st) => st.blow && st.move);
+        for (const st of steps) {
+          const mv = st.move, eff = st.eff ?? 1;
+          (m.blows ??= []).push({ at: st.at, dir: m.react.face === "r" ? -1 : 1, p: mv.ultimate || mv.crit ? Math.max(0.85, power(eff)) : power(eff), kb: knockMul(theirs?.size, mine?.size),
+            style: moveStyle(mv.type, mv.blue), word: withAbil(blowWord(eff, mv.crit), mv.abil), num: damageText(st.dmg, eff), type: mv.type, name: mv.name, miss: mv.miss, physical: mv.physical });
+        }
+        // Its health through the battle: full, then what each blow (or its burn) leaves it.
+        m.sparHp = { until: m.react.until, steps: m.react.seq.filter((st) => st.hp !== undefined).map((st) => ({ at: st.at, hp: st.hp })) };
+        // The game's words over it: "It's paralyzed!", "It flinched!", "Hurt by its burn!".
+        m.sparNotes = m.react.seq.filter((st) => st.note).map((st) => ({ at: st.at, until: st.until, text: NOTE_TEXT[st.note[0]][st.note[1]], color: STATUS_COLOR[st.note[1]] ?? "#ffffff" }));
+        const en = entryNames[m === m1 ? "a" : "b"];
+        if (en.length) m.sparNotes.push({ at: now + wait + 300, until: now + wait + 300 + ENTRY_MS, text: en.join(" · "), color: ABIL_COLOR });
+      }
+      const [wm, wp] = result.winner === "a" ? [m1, p1] : [m2, p2];
+      const winStep = wm.react.seq.find((st) => st.result === "win");
+      wm.sparWin = { at: winStep?.at ?? now, text: `${wp ? nameFor(wp) : "It"} won!` };
+      // Both Mega Evolve for it (those that can, Mega not Off), and a few seconds after.
+      m1.battleUntil = m2.battleUntil = Math.max(m1.react.until, m2.react.until) + 3000;
+      m1.pauseUntil = m1.react.until + rand(2000, 5000);
+      m2.pauseUntil = m2.react.until + rand(2000, 5000);
+      return { spots, wm };
+    };
+    // A battle between two agents' Pokémon (react.js battle): what each can do, and its type.
+    // `friend`: friendship both gain besides (a spar of their own, one set up by a drop), saved
+    // with the result in one write (each write redraws every mod in every window).
+    const fight = (a1, m1, a2, m2, friend = 0) => {
+      // Each fights as it will look (its Mega, for a battle; its regional form): its special move is
+      // its type that does most to the other (fx.js draws it; Mega Charizard X's fire is blue).
+      const keyOf = (a) => {
+        const p = ids[a.address];
+        return p ? fighterKey(p.dex, { form: p.form, mega: megaShown(p, "working") ? (megaForm(p.dex, p.megaKind)?.kind ?? "") : null }) : 0;
+      };
+      const [k1, k2] = [keyOf(a1), keyOf(a2)];
       // A real battle (spar.js): turns of named moves, health, a winner (react.js duel plays it).
       if (k1 && k2) {
         const sideOf = (a, k) => fightSide(ids[a.address] ?? {}, k, a.pane || a.address);
         const result = sparTurns(sideOf(a1, k1), sideOf(a2, k2), Math.random, (mv) => this.boosted(mv), this.boostNow().id);
-        for (const tn of result.turns) if (tn.move) { tn.move.blue = (tn.by === "a" ? k1 : k2) === "6mX"; if (tn.abil) { const pro = tn.abil.find((x) => PRO_KEY.test(x)); if (pro) tn.move.pro = sayName(pro); tn.move.abil = tn.abil.filter((x) => !PRO_KEY.test(x)).map(sayName).filter(Boolean); } } // (Protean: with its move's name, over it, not with its blow over the other) // Mega Charizard X's blue fire (a turn it lost has no move); the abilities on its hit
-        // Their abilities as they meet (Intimidate…): over each one's head first, on their own,
-        // the battle held back that long (as with a wild one).
-        const fellOn = (k) => (result.entryStages?.[k]?.length ? [stageWords(result.entryStages[k])] : []); // (Intimidate's "Atk↓" over the one it fell on)
-        const entryNames = { a: [...result.entry.a.map(sayName).filter(Boolean), ...fellOn("a")], b: [...result.entry.b.map(sayName).filter(Boolean), ...fellOn("b")] };
-        const entryMs = entryNames.a.length || entryNames.b.length ? ENTRY_MS : 0;
-        duel(m1, m2, side(a1, k1, k2), side(a2, k2, k1), now + wait + entryMs, result, back ? { ...spots, back: BACK } : spots);
-        for (const m of [m1, m2]) m.awakeUntil = Math.max(m.awakeUntil ?? 0, (m.react?.until ?? now) + 5000); // awake through the spar (as with a wild one)
-        for (const [m, a, o] of [[m1, a1, a2], [m2, a2, a1]]) {
-          const [mine, theirs] = [ids[a.address], ids[o.address]];
-          const steps = m.react.seq.filter((st) => st.blow && st.move);
-          for (const st of steps) {
-            const mv = st.move, eff = st.eff ?? 1;
-            (m.blows ??= []).push({ at: st.at, dir: m.react.face === "r" ? -1 : 1, p: mv.ultimate || mv.crit ? Math.max(0.85, power(eff)) : power(eff), kb: knockMul(theirs?.size, mine?.size),
-              style: moveStyle(mv.type, mv.blue), word: withAbil(blowWord(eff, mv.crit), mv.abil), num: damageText(st.dmg, eff), type: mv.type, name: mv.name, miss: mv.miss, physical: mv.physical });
-          }
-          // Its health through the battle: full, then what each blow (or its burn) leaves it.
-          m.sparHp = { until: m.react.until, steps: m.react.seq.filter((st) => st.hp !== undefined).map((st) => ({ at: st.at, hp: st.hp })) };
-          // The game's words over it: "It's paralyzed!", "It flinched!", "Hurt by its burn!".
-          m.sparNotes = m.react.seq.filter((st) => st.note).map((st) => ({ at: st.at, until: st.until, text: NOTE_TEXT[st.note[0]][st.note[1]], color: STATUS_COLOR[st.note[1]] ?? "#ffffff" }));
-          const en = entryNames[m === m1 ? "a" : "b"];
-          if (en.length) m.sparNotes.push({ at: now + wait + 300, until: now + wait + 300 + ENTRY_MS, text: en.join(" · "), color: ABIL_COLOR });
-        }
+        const { spots, wm } = duelOn(m1, m2, ids[a1.address], ids[a2.address], k1, k2, result, a1.status, a2.status);
         // The winner: a little more friendship, the pair's record, its "won!" (with the record).
         const [wa, la] = result.winner === "a" ? [a1, a2] : [a2, a1];
-        const wm = this.mons[wa.address], wp = ids[wa.address];
         // Today's record of these two Pokémon (spar.js: a new one with another Pokémon, or tomorrow).
         const day = dayOf(now), wWho = whoOf(wa.pane, ids[wa.address]), lWho = whoOf(la.pane, ids[la.address]);
         const rec = wa.pane && la.pane ? withResult(shared(SPAR_KEY), wWho, lWho, day) : null;
@@ -3874,8 +4066,7 @@ export default class PokemonHerd extends View {
           }
         }
         const [w, l] = rec ? recordOf(rec, wWho, lWho, day) : [0, 0];
-        const winStep = wm.react.seq.find((st) => st.result === "win");
-        wm.sparWin = { at: winStep?.at ?? now, text: `${wp ? nameFor(wp) : "It"} won!${w + l > 1 ? ` ${w}–${l}` : ""}` };
+        if (w + l > 1) wm.sparWin.text += ` ${w}–${l}`;
         // Those idle nearby on its row turn to watch.
         const mid = (spots.ax + spots.bx) / 2;
         list.forEach((b, j) => {
@@ -3883,9 +4074,17 @@ export default class PokemonHerd extends View {
           if (!o || o === m1 || o === m2 || o.moving || o.mood !== "idle" || rowAt(b, j) !== rowAt(a1, list.indexOf(a1)) || Math.abs(o.x - mid) > 220) return;
           o.dir = mid > o.x ? "r" : "l";
         });
-      } else battle(m1, m2, side(a1, k1, k2), side(a2, k2, k1), now + wait, Math.random, back ? { ...spots, back: BACK } : spots);
+        return;
+      }
+      const side = (a, k, o) => {
+        const meta = this.spriteFor(ids[a.address], a.status);
+        const move = k && o ? { ...this.boosted(pickMove(k, o, Math.random, { targetSize: ids[(a === a1 ? a2 : a1).address]?.size, moves: chosenFor(ids[a.address], k), weather: this.boostNow().id })), blue: k === "6mX" } : null; // its move (moves.js), named
+        return { has: hasOf(meta), msOf: msFor(meta), icon: TYPE_ICON[typeOf(ids[a.address]?.dex)] ?? "⭐", ...(move ? { move } : {}) };
+      };
+      const { at, wait } = squareUp(m1, m2, ids[a1.address], ids[a2.address], a1.status, a2.status);
+      battle(m1, m2, side(a1, k1, k2), side(a2, k2, k1), now + wait, Math.random, at);
       // (The old script's blows: a plain strike each, then one special.)
-      for (const [m, o] of k1 && k2 ? [] : [[m1, m2], [m2, m1]]) {
+      for (const [m, o] of [[m1, m2], [m2, m1]]) {
         for (const st of m.react.seq) {
           if (!st.blow) continue;
           const mv = o.react.shot?.move;
@@ -3925,9 +4124,10 @@ export default class PokemonHerd extends View {
     }
     // Sparring: now and then two idle ones standing close have a go, and like each other more.
     const attack = !!boosts["x-attack"]; // X Attack: ten times as often, again after 30 s
+    const lanHold = lanHolds(); // (none while a friend's battle is about to play or playing)
     // A Brave one on screen (a caught Pokémon's nature) makes sparring more likely.
     const brave = list.some((a) => natureOf(ids[a.address])?.spar);
-    if (settingsNow().spar && Math.random() < SPAR_CHANCE * (attack ? 10 : 1) * (brave ? 3 : 1)) {
+    if (settingsNow().spar && !lanHold && Math.random() < SPAR_CHANCE * (attack ? 10 : 1) * (brave ? 3 : 1)) {
       const ready = list.filter((a) => {
         const m = this.mons[a.address];
         return m && m.mood === "idle" && !m.moving && !(m.react && now < m.react.until);
@@ -4498,7 +4698,7 @@ export default class PokemonHerd extends View {
     }
     // Teasing: now and then an idle one walks over to one asleep on its row, pokes it awake and
     // they spar (react.js teasePair, onPoke). One at a time; off with Sparring, and at the campfire.
-    if (settingsNow().spar && !this.campfire && Math.random() < TEASE_CHANCE * (attack ? 10 : 1) && !list.some((a) => this.mons[a.address]?.tease)) {
+    if (settingsNow().spar && !lanHold && !this.campfire && Math.random() < TEASE_CHANCE * (attack ? 10 : 1) && !list.some((a) => this.mons[a.address]?.tease)) {
       const cands = list.flatMap((a, j) => {
         const m = this.mons[a.address];
         if (!m || m.moving || family[a.address] || (m.react && now < m.react.until)) return [];
@@ -4542,6 +4742,7 @@ export default class PokemonHerd extends View {
         changed = true;
       }
     }
+    if (this.lanShow(now, cx, duelOn, live)) changed = true;
     if (this.visit(list, ids, g, now, cx)) changed = true;
     if (this.leader) this.syncFighting(list);
     this.pendingRaid(now); // strikes held for a Mega Evolution
@@ -5235,11 +5436,15 @@ export default class PokemonHerd extends View {
     const t = theme();
     const scale = scaleOf();
     const now = Date.now();
-    const list = herdAgents();
+    const herd = herdAgents();
+    // A friend's battle on: its six drawn with the agents (lanShow), their picks their looks.
+    const lanAg = this.lanAgents();
+    const list = lanAg.length ? [...herd, ...lanAg] : herd;
     const tabs = tabsById();
-    const { ids: ids0 } = assignAll(list);
-    const ids = dev?.looks ? dev.looks(ids0) : ids0;
-    const g = this.grid(list.length);
+    const { ids: ids0 } = assignAll(herd);
+    const ids1 = dev?.looks ? dev.looks(ids0) : ids0;
+    const ids = lanAg.length ? { ...ids1, ...this.lanShown.picks } : ids1;
+    const g = this.grid(herd.length);
     // with rows: per row, from the row's top; below it the name tags, on as many lines as they need
     const ground = (g ? g.rowH : this.height) - FEET - (TAG_LINES - 1) * LABEL_H;
     const grounds = g ? Array.from({ length: g.rows }, (_, r) => r * g.rowH + ground) : [ground];
@@ -5343,6 +5548,7 @@ export default class PokemonHerd extends View {
     // A dragged Pokémon keeps the row it was dropped on; the others take turns.
     const rowOf = (a) => (g ? Math.min(this.mons[a.address]?.row ?? list.indexOf(a) % g.rows, g.rows - 1) : 0);
     const label = (a, full) => {
+      if (a.lanTag) return a.lanTag; // one of a friend's battle: its name (theirs with their trainer's)
       const pick = ids[a.address];
       // Hovered: this one's own jobs ("Pikachu · api · ♥2 · 7 jobs"), not its species' totals
       // (a new Rayquaza showed every Rayquaza's "13 done", as if it had kept them).
@@ -5508,7 +5714,7 @@ export default class PokemonHerd extends View {
       // walks onto the next row); standing, it may be pushed in from the strip's edge.
       const tagLeft = (left, w) => (m.moving ? sw / 2 - w / 2 : left - x + sw / 2);
       // Hover, click (focus its agent), drag, right-click (picker): on its body and its name only.
-      const interact = (el, id) => el
+      const interact = (el, id) => a.lanTag ? el.id(id) : el // (a friend's battle's: nothing to click, drag or open)
         .id(id)
         .cursor_pointer()
         .on_hover((h, cx) => {
@@ -5686,6 +5892,18 @@ export default class PokemonHerd extends View {
         .cursor_pointer().hover((st) => st.bg("#000000a0")).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); openBag("box", born.slot ?? null); })
         .flex().items_center().gap(4).text_size(10).bg("#00000059").text_color(born.shiny ? SHINY_GOLD : "#ffffff")
         .child(eggArt(12, 1)).child(`${born.shiny ? "✨ " : ""}${nameOf(born.dex)} hatched · in the Box`));
+    }
+    // A friend's battle: its line, top middle (waiting with the code, joining, what went wrong, the
+    // result). Cancel closes the room; OK forgets what went wrong.
+    const lanSays = lanLine(shared(LAN_KEY));
+    if (lanSays) {
+      const act = lanSays.act;
+      root.child(h_flex().absolute().top(4).left(0).w(this.width).justify_center()
+        .child(h_flex().id("pokemon-lan").h(16).px(6).gap(4).rounded(8).items_center().text_size(10).bg("#00000080").text_color("#ffffff")
+          .child(lanSays.text)
+          .when(!!act, (el) => el.child("·").child(div().id(act === "OK" ? "lan-ok" : "lan-cancel").font_bold().cursor_pointer().hover((st) => st.text_color(t.accent))
+            .on_click((_e, cx) => { this.lanDrop(); cx.notify(); })
+            .child(act)))));
     }
     // Battle sounds, on or off at a click (Settings → Sound too).
     const loud = !!settingsNow().battleSounds;

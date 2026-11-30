@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LAN_RELAY, LAN_MAX_BYTES, CODE_CHARS, newCode, parseCode, topicOf, rng, fighterOf, clampFighter, encodeMsg, decodeMsg, lanMatch, withLanResult, lanRecordOf } from "../mods/pokemon-herd/lan.js";
+import { LAN_RELAY, LAN_MAX_BYTES, CODE_CHARS, newCode, parseCode, topicOf, rng, fighterOf, clampFighter, encodeMsg, decodeMsg, lanMatch, withLanResult, lanRecordOf, lanErrorText, lanLine, lanPick, lanPlay, lanResultText, LAN_NOBODY } from "../mods/pokemon-herd/lan.js";
 import { MAX_HEARTS } from "../mods/pokemon-herd/picks.js";
 import { EFFORT_PER_HEART } from "../mods/pokemon-herd/trainer.js";
 import { learnableOf } from "../mods/pokemon-herd/moves.js";
@@ -133,4 +133,63 @@ test("hardening: records under prototype-ish names", () => {
   }
   assert.deepEqual(lanRecordOf({}, "__proto__"), [0, 0]);
   assert.deepEqual(lanRecordOf({}, "constructor"), [0, 0]);
+});
+
+// On the strip (main.js): what its line says, by phase and by what went wrong.
+test("lanErrorText and lanLine: the strip's words", () => {
+  const err = (name, o = {}) => Object.assign(new Error("x"), { name, ...o });
+  assert.equal(lanErrorText(err("RoomMissing")), "No room with that code");
+  assert.equal(lanErrorText(err("RoomTaken")), "Someone's already in that room");
+  assert.equal(lanErrorText(err("RoomCancelled")), "That room was closed");
+  assert.equal(lanErrorText(err("VersionMismatch", { mine: "2.47.0", theirs: "2.46.1" })), "You both need the same version (you 2.47.0, them 2.46.1)");
+  assert.equal(lanErrorText(err("RelayBusy")), "The relay is busy, try again later");
+  assert.equal(lanErrorText(err("RelayTimeout")), "Lost touch with the other side");
+  assert.equal(lanErrorText(new TypeError("fetch failed")), "Lost touch with the other side", "the network gone: as good as lost");
+  assert.equal(lanErrorText(err("__proto__")), "Lost touch with the other side");
+  assert.equal(LAN_NOBODY, "No one came in 10 minutes");
+  const room = { role: "host", code: "K7F2QX", phase: "open" };
+  assert.deepEqual(lanLine(room), { text: "Opening room…", act: "Cancel" }, "the code only once the room is up");
+  assert.deepEqual(lanLine({ ...room, posted: true }), { text: "Waiting · K7F2QX", act: "Cancel" });
+  assert.deepEqual(lanLine({ ...room, role: "guest", phase: "joining" }), { text: "Joining K7F2QX…", act: null });
+  assert.deepEqual(lanLine({ ...room, phase: "error", error: "That room was closed" }), { text: "That room was closed", act: "OK" });
+  assert.deepEqual(lanLine({ ...room, phase: "playing", opp: { name: "Mai" } }), { text: "Battling Mai…", act: null });
+  assert.deepEqual(lanLine({ ...room, phase: "done", result: "You won 2–1 · vs Mai 5–3" }), { text: "You won 2–1 · vs Mai 5–3", act: null });
+  assert.equal(lanLine(null), null);
+  assert.equal(lanLine({ phase: "what" }), null);
+});
+
+// A stranger's look, drawn: a form its species doesn't have (even "__proto__") is its plain sprite.
+test("lanPick: a look as the strip draws it, safely", () => {
+  assert.deepEqual(lanPick({ dex: 37, form: "0001", shiny: true, nick: "Vee" }), { dex: 37, form: "0001", shiny: true, nick: "Vee", mega: "off" });
+  for (const form of ["__proto__", "constructor", "0009"]) assert.deepEqual(lanPick({ dex: 37, form }), { dex: 37, mega: "off" }, form);
+  assert.deepEqual(lanPick({ dex: 6, mega: "X", size: 1.2, alpha: true }), { dex: 6, alpha: true, size: 1.2, mega: "on", megaKind: "X" });
+  assert.deepEqual(lanPick({ dex: 3, mega: "" }), { dex: 3, mega: "on" });
+  assert.deepEqual(lanPick({ dex: 25 }), { dex: 25, mega: "off" });
+});
+
+// Each screen plays the same match: both teams through decodeMsg (yours too), the host side a.
+test("lanPlay: the same match on both screens, each its own result", () => {
+  const h = team(), g = [fighter(9, {}, { dex: 9 }), fighter(6), fighter(25, {}, { dex: 25 })];
+  const host = lanPlay({ role: "host", name: "Ann", team: h, seed: 7, opp: { name: "Bob", team: g } });
+  const guest = lanPlay({ role: "guest", name: "Bob", team: g, seed: 7, opp: { name: "Ann", team: h } });
+  const m = lanMatch(decodeMsg(encodeMsg({ lan: 1, k: "host", name: "A", team: h, seed: 7 })).team, decodeMsg(encodeMsg({ lan: 1, k: "guest", name: "B", team: g, id: "x" })).team, 7);
+  assert.deepEqual(host.match, m);
+  assert.deepEqual(guest.match, m);
+  assert.equal(host.won, m.winner === "host");
+  assert.equal(guest.won, m.winner === "guest");
+  assert.deepEqual(host.score, m.score);
+  assert.deepEqual(guest.score, [m.score[1], m.score[0]]);
+  assert.equal(host.mine[0].look.dex, 6);
+  assert.equal(guest.mine[0].look.dex, 9);
+  // Yours as the friend sees it: clamped (hearts past the most play as the most, on both).
+  const over = lanPlay({ role: "host", name: "Ann", team: [fighter(6, { hearts: 999 }), ...h.slice(1)], seed: 7, opp: { name: "Bob", team: g } });
+  assert.equal(over.mine[0].side.hearts, MAX_HEARTS);
+  assert.equal(lanPlay({ role: "host", name: "Ann", team: h, seed: 7 }), null, "nobody came");
+  assert.equal(lanPlay({ role: "host", name: "Ann", team: h, seed: 7, opp: { name: "Bob", team: [] } }), null, "no team");
+  assert.equal(lanPlay({ role: "host", name: "Ann", team: h, opp: { name: "Bob", team: g } }), null, "no seed");
+});
+
+test("lanResultText: who won, the score, your record with them", () => {
+  assert.equal(lanResultText({ won: true, score: [2, 1] }, "Mai", [5, 3]), "You won 2–1 · vs Mai 5–3");
+  assert.equal(lanResultText({ won: false, score: [0, 2] }, "Mai", [5, 4]), "Mai won 2–0 · vs Mai 5–4");
 });

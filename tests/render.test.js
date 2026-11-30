@@ -281,6 +281,221 @@ test("the Bag's Box tab: battle a friend picks three, a name, and opens or joins
   assert.equal(w.lanError, null);
 });
 
+// ---- Battle a friend on the strip: the room run by the strip that counts, over an in-memory
+// ntfy (makeRelay with a fetch of its own, no socket: the poll), handed in as globalThis.__lanRelay.
+const LAN = "pokemon-herd-lan", LAN_RECS = "pokemon-herd-lan-records";
+async function lanWorld({ status = 200, hang = false } = {}) {
+  const { makeRelay } = await import("../mods/pokemon-herd/lan-relay.js");
+  const w = { topics: new Map(), n: 0 };
+  const list = (t) => w.topics.get(t) ?? w.topics.set(t, []).get(t);
+  const fetch = async (url, init = {}) => {
+    if (hang) return new Promise(() => {});
+    const u = new URL(url), topic = u.pathname.split("/")[1];
+    if (status !== 200) return { status, ok: false, text: async () => "" };
+    if (init.method === "POST") { list(topic).push({ id: `m${++w.n}`, time: 1, event: "message", message: init.body }); return { status: 200, ok: true, text: async () => "" }; }
+    const l = list(topic), i = l.findIndex((e) => e.id === u.searchParams.get("since"));
+    return { status: 200, ok: true, text: async () => (i >= 0 ? l.slice(i + 1) : l).map((e) => JSON.stringify(e)).join("\n") };
+  };
+  w.relay = makeRelay({ fetch, connectWs: async () => { throw new Error("no socket here"); }, now: () => 1_000_000, sleep: () => new Promise((r) => setImmediate(r)) });
+  w.msgs = (code) => list(`pkmn-lan-${code.toLowerCase()}`).map((e) => JSON.parse(e.message));
+  globalThis.__lanRelay = w.relay;
+  return w;
+}
+// A team as the Box sends it.
+async function lanTeam(dexes) {
+  const lan = await import("../mods/pokemon-herd/lan.js");
+  return dexes.map((d) => lan.clampFighter(lan.fighterOf({ dex: d }, d, { key: d, hearts: 2, size: 1, effort: 1.02, moves: null, ab: "", nfe: false })));
+}
+// Its relay work runs (spawn), its sleeps never end unless asked (the join's deadline).
+const lanCx = (sleep = () => new Promise(() => {})) => { const c = { ...cx, sleep, spawn: (f) => { void Promise.resolve().then(() => f(c)); } }; return c; };
+const settle = async (done, n = 3000) => { for (let i = 0; i < n && !done(); i++) await new Promise((r) => setImmediate(r)); };
+// The clock the strip reads, moved on by hand.
+function lanClock() { const real = Date.now; let t = real(); Date.now = () => t; return { add: (ms) => { t += ms; }, restore: () => { Date.now = real; } }; }
+// Every strip made here: its room stopped at the end of a test (a listening room never ends by itself).
+const lanViews = [];
+const lanStop = () => { for (const v of lanViews.splice(0)) if (v.lanRun) v.lanRun.signal.aborted = true; delete globalThis.__lanRelay; };
+function lanStrip() {
+  const st = view({ rows: 1, scale: 0.75 });
+  lanViews.push(st);
+  st.sized = true; st.width = 1200; st.height = 112;
+  const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+  const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+  st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+  st.portraits = new Proxy({}, { get: () => "ready", set: () => true }); // (no icon fetched)
+  return st;
+}
+const drawn = (st) => { K.texts.length = 0; st.render(cx); return K.texts.join("\n"); };
+const ME = (i) => `lan:me:${i}`, THEM = (i) => `lan:them:${i}`;
+// Ticks on, a quarter second at a time, till `done` (each tick as the strip's timer does).
+function playOn(st, acx, clock, done, n = 4000) { for (let i = 0; i < n && !done(); i++) { clock.add(250); st.tick(acx); } }
+
+test("battle a friend on the strip: the room waits there, a friend joins, three rounds as spars, the result and the record once", async () => {
+  const lan = await import("../mods/pokemon-herd/lan.js"), R = await import("../mods/pokemon-herd/lan-relay.js");
+  seed();
+  const w = await lanWorld(), clock = lanClock();
+  try {
+    H.store.set(LAN, { role: "host", code: "K7F2QX", name: "Ash", team: await lanTeam([6, 37, 133]), at: Date.now(), seed: 42, phase: "open" });
+    const st = lanStrip(), acx = lanCx();
+    st.tick(acx);
+    assert.match(drawn(st), /Opening room…/, "no code before the room is up");
+    await settle(() => H.store.get(LAN).posted);
+    const text = drawn(st);
+    assert.match(text, /Waiting · K7F2QX/);
+    assert.match(text, /Cancel/);
+    assert.ok(K.handlers["lan-cancel:on_click"]);
+    assert.equal(w.msgs("K7F2QX")[0].k, "host");
+    assert.equal(w.msgs("K7F2QX")[0].ver, ids.VERSION);
+    // The friend joins (their screen: joinRoom).
+    await R.joinRoom(w.relay, { code: "K7F2QX", name: "Mai", team: await lanTeam([9, 25, 448]), ver: ids.VERSION, id: "g1" });
+    await settle(() => H.store.get(LAN).phase === "matched");
+    const room = H.store.get(LAN);
+    assert.equal(room.opp.name, "Mai");
+    const play = lan.lanPlay(room);
+    assert.ok(play, "a match to play");
+    // No wild one comes while it's on.
+    st.visitAt = 0;
+    let six = false, visitor = false, done = null, fought = 0;
+    playOn(st, acx, clock, () => {
+      const r = H.store.get(LAN);
+      if (["matched", "playing"].includes(r?.phase) && st.visitor) visitor = true;
+      if (!six && [0, 1, 2].every((i) => st.mons[ME(i)] && st.mons[THEM(i)])) {
+        six = true;
+        assert.match(drawn(st), /Battling Mai…/);
+        for (let i = 0; i < 3; i++) assert.ok(st.mons[ME(i)].x < st.mons[THEM(i)].x, "yours on the left");
+      }
+      fought = Math.max(fought, [0, 1, 2].filter((i) => st.mons[ME(i)]?.react?.seq?.length).length);
+      if (r?.phase === "done" && !done) done = [0, 1, 2].map((i) => [!!st.mons[ME(i)]?.sparWin, !!st.mons[THEM(i)]?.sparWin]);
+      return !!done;
+    });
+    assert.ok(six, "all six on the strip");
+    assert.equal(visitor, false, "no visitor meanwhile");
+    assert.ok(done, `done (phase ${H.store.get(LAN)?.phase})`);
+    assert.ok(fought >= 1, "rounds fought");
+    // Each round won by the one lanMatch says (the host, you, side a).
+    assert.deepEqual(done, play.match.rounds.map((r) => [r.winner === "a", r.winner === "b"]));
+    const rec = { Mai: { w: play.won ? 1 : 0, l: play.won ? 0 : 1 } };
+    assert.deepEqual(H.store.get(LAN_RECS), rec);
+    const said = lan.lanResultText(play, "Mai", [rec.Mai.w, rec.Mai.l]);
+    assert.equal(H.store.get(LAN).result, said);
+    assert.match(said, play.won ? /^You won 2–[01] · vs Mai 1–0$/ : /^Mai won 2–[01] · vs Mai 0–1$/);
+    assert.ok(drawn(st).includes(said));
+    // The words go, the room with them, the six walk off; the record written once.
+    playOn(st, acx, clock, () => !H.store.get(LAN) && !Object.keys(st.mons).some((k) => k.startsWith("lan:")));
+    assert.equal(H.store.get(LAN) ?? null, null);
+    assert.ok(!Object.keys(st.mons).some((k) => k.startsWith("lan:")), "they left");
+    for (let i = 0; i < 20; i++) { clock.add(250); st.tick(acx); }
+    assert.deepEqual(H.store.get(LAN_RECS), rec, "counted once");
+    st.render(cx);
+  } finally { clock.restore(); lanStop(); }
+});
+
+test("battle a friend on the strip: joining, the host's seed, your team on the left", async () => {
+  const lan = await import("../mods/pokemon-herd/lan.js"), R = await import("../mods/pokemon-herd/lan-relay.js");
+  seed();
+  const w = await lanWorld(), clock = lanClock(), signal = { aborted: false };
+  try {
+    H.store.set(LAN_RECS, { Ash: { w: 4, l: 3 } });
+    const h = R.hostRoom(w.relay, { code: "HJK2M3", name: "Ash", team: await lanTeam([94, 3, 65]), seed: 99, ver: ids.VERSION, signal });
+    h.catch(() => {});
+    await settle(() => w.msgs("HJK2M3").length > 0);
+    H.store.set(LAN, { role: "guest", code: "HJK2M3", name: "Mai", team: await lanTeam([6, 37, 133]), at: Date.now(), phase: "joining" });
+    const st = lanStrip(), acx = lanCx();
+    st.tick(acx);
+    assert.match(drawn(st), /Joining HJK2M3…/);
+    await settle(() => H.store.get(LAN).phase === "matched");
+    const got = await h;
+    assert.equal(got.guest.name, "Mai");
+    const room = H.store.get(LAN);
+    assert.equal(room.seed, 99, "the host's seed");
+    assert.equal(room.opp.name, "Ash");
+    const play = lan.lanPlay(room);
+    let left = null;
+    playOn(st, acx, clock, () => {
+      if (left === null && [0, 1, 2].every((i) => st.mons[ME(i)] && st.mons[THEM(i)])) left = [0, 1, 2].every((i) => st.mons[ME(i)].target < st.mons[THEM(i)].target);
+      return H.store.get(LAN)?.phase === "done";
+    });
+    assert.equal(left, true, "yours on the left, though the host is side a");
+    const rec = { Ash: { w: 4 + (play.won ? 1 : 0), l: 3 + (play.won ? 0 : 1) } };
+    assert.deepEqual(H.store.get(LAN_RECS), rec);
+    assert.equal(H.store.get(LAN).result, lan.lanResultText(play, "Ash", [rec.Ash.w, rec.Ash.l]));
+    playOn(st, acx, clock, () => !H.store.get(LAN) && !Object.keys(st.mons).some((k) => k.startsWith("lan:")));
+  } finally { signal.aborted = true; clock.restore(); lanStop(); }
+});
+
+test("battle a friend on the strip: each thing that goes wrong, said, and OK clears it", async () => {
+  const R = await import("../mods/pokemon-herd/lan-relay.js"), lan = await import("../mods/pokemon-herd/lan.js");
+  const team = await lanTeam([6, 37, 133]);
+  const hostMsg = (o = {}) => ({ lan: 1, k: "host", ver: ids.VERSION, at: 0, name: "Ash", team, seed: 1, ...o });
+  const T = "pkmn-lan-k7f2qx";
+  const cases = [
+    ["no room", {}, async () => {}, "No room with that code"],
+    ["taken", {}, async (w) => { await w.relay.publish(T, hostMsg()); await w.relay.publish(T, { lan: 1, k: "guest", ver: ids.VERSION, name: "Cy", team, id: "c" }); }, "Someone's already in that room"],
+    ["closed", {}, async (w) => { await w.relay.publish(T, hostMsg()); await w.relay.publish(T, { lan: 1, k: "cancel" }); }, "That room was closed"],
+    ["versions", {}, async (w) => { await w.relay.publish(T, hostMsg({ ver: "0.0.1" })); }, `You both need the same version (you ${ids.VERSION}, them 0.0.1)`],
+    ["busy", { status: 429 }, async () => {}, "The relay is busy, try again later"],
+    ["no answer", { hang: true }, async () => {}, "Lost touch with the other side", () => Promise.resolve()],
+    ["joining, then a reload long after", { hang: true }, async () => {}, "Lost touch with the other side", undefined, { at: Date.now() - lan.LAN_STEP_MS - 1000 }],
+    ["open ten minutes, nobody came", { hang: true }, async () => {}, "No one came in 10 minutes", undefined, { role: "host", phase: "open", seed: 5, posted: true, at: Date.now() - lan.LAN_ROOM_MS - 1000 }],
+  ];
+  try {
+    for (const [what, opts, before, said, sleep, room] of cases) {
+      seed();
+      const w = await lanWorld(opts);
+      await before(w);
+      H.store.set(LAN, { role: "guest", code: "K7F2QX", name: "Mai", team, at: Date.now(), phase: "joining", ...room });
+      const st = lanStrip(), acx = lanCx(sleep);
+      st.tick(acx);
+      await settle(() => H.store.get(LAN)?.phase === "error");
+      assert.equal(H.store.get(LAN)?.error, said, what);
+      const text = drawn(st);
+      assert.ok(text.includes(said), `${what}: said on the strip`);
+      assert.match(text, /OK/);
+      click("lan-ok:on_click");
+      assert.equal(H.store.get(LAN) ?? null, null, `${what}: OK clears it`);
+      st.tick(acx);
+      st.render(cx);
+    }
+  } finally { lanStop(); }
+});
+
+test("battle a friend on the strip: a room open before a reload is listened to again, not posted twice", async () => {
+  const R = await import("../mods/pokemon-herd/lan-relay.js");
+  seed();
+  const w = await lanWorld();
+  try {
+    const team = await lanTeam([6, 37, 133]);
+    await w.relay.publish("pkmn-lan-k7f2qx", { lan: 1, k: "host", ver: ids.VERSION, at: 0, name: "Ash", team, seed: 42 });
+    H.store.set(LAN, { role: "host", code: "K7F2QX", name: "Ash", team, at: Date.now() - 60000, seed: 42, phase: "open", posted: true });
+    const st = lanStrip(), acx = lanCx();
+    st.tick(acx);
+    assert.match(drawn(st), /Waiting · K7F2QX/);
+    await settle(() => false, 30);
+    assert.equal(w.msgs("K7F2QX").length, 1, "its host message not posted again");
+    await R.joinRoom(w.relay, { code: "K7F2QX", name: "Mai", team: await lanTeam([9, 25, 448]), ver: ids.VERSION, id: "g1" });
+    await settle(() => H.store.get(LAN).phase === "matched");
+    assert.equal(H.store.get(LAN).opp.name, "Mai");
+  } finally { lanStop(); }
+});
+
+test("battle a friend on the strip: Cancel closes the room (a cancel on the relay) and forgets it", async () => {
+  seed();
+  const w = await lanWorld();
+  try {
+    H.store.set(LAN, { role: "host", code: "K7F2QX", name: "Ash", team: await lanTeam([6, 37, 133]), at: Date.now(), seed: 42, phase: "open" });
+    const st = lanStrip(), acx = lanCx();
+    st.tick(acx);
+    await settle(() => H.store.get(LAN).posted);
+    drawn(st);
+    click("lan-cancel:on_click");
+    assert.equal(H.store.get(LAN) ?? null, null);
+    st.tick(acx);
+    await settle(() => w.msgs("K7F2QX").some((m) => m.k === "cancel"));
+    assert.deepEqual(w.msgs("K7F2QX").map((m) => m.k), ["host", "cancel"]);
+    await settle(() => false, 50);
+    assert.equal(H.store.get(LAN) ?? null, null, "no error written for it");
+  } finally { lanStop(); }
+});
+
 
 
 // Every Pokémon saved, read once per render: each read checks them all (loadPicks), and a
