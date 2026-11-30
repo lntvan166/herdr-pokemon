@@ -200,6 +200,8 @@ test("the Bag's Box tab: battle a friend picks three, a name, and opens or joins
   const lan = await import("../mods/pokemon-herd/lan.js");
   const LAN = `${ids.MOD}-lan`, NAME = `${ids.MOD}-lan-name`;
   seed();
+  // Every one with a 16-letter nickname (the Box allows 16, a friend's battle sends 12 at most).
+  setPanes(Object.fromEntries(Object.entries(picks()).map(([k, p]) => [k, { ...p, nick: "Abcdefghijklmnop" }])));
   const v = view({ bag: true, tab: "box" });
   v.render(cx);
   click("box-lan:on_click");
@@ -241,7 +243,8 @@ test("the Bag's Box tab: battle a friend picks three, a name, and opens or joins
   assert.equal(room.team.length, 3);
   for (const [i, f] of room.team.entries()) {
     assert.equal(f.look.dex, all[v.lanPicks[i]].dex, "in the order picked");
-    assert.ok(lan.clampFighter(f), "a fighter clampFighter takes");
+    assert.deepEqual(lan.clampFighter(f), f, "kept as the friend's screen will see it (clamped)");
+    assert.ok(f.look.nick.length <= 12, "the nickname cut to 12");
   }
   assert.match(String(room.team[v.lanPicks.indexOf(megaSlot)].side.key), /^\d+m[XY]?$/, "the Mega asked for");
   assert.equal(room.team[v.lanPicks.indexOf(plain)].side.key, all[plain].dex);

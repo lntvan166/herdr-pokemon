@@ -83,7 +83,7 @@ import { statsFull, damage, moveHow, OWN_TAKE, hpRatio, effectOn, sixStats, game
 import { effortOf, speedOf, healthNow, healed, baitFor, AUTO_BAIT, withEvolved, hitWild, hitBack, typesOf, bestType, bestEffect, fighterKey, isFormKey, RED, OVERKILL, OVERKILL_GREEN, OWN_REST, ALPHA_SIZE, dayOf, LEGENDARY, BALLS, BAIT, LEGEND_THROWS, purse, PURSE_CHANCE, TIP, allowance, isLegendary, isLocked, wildPick, throwBall, ballFor, catchChance, natureOf, natureMul, caughtPick, loadDex, withSeen, withCaught, shinyUnlocked, dueGoals, nextGoal, goalText, dexByRegion, DEX_TOTAL, DEX_GOALS, trainerEntries, trainerKeys, openEntries, loadDaily, progress, taskText, taskPay, payText, recapText, BONUS, NATURES } from "./trainer.js";
 import { wrapRow, exitX, entryX, wrapOk, clearWalk } from "./wrap.js";
 import { sparTurns, withResult, recordOf, whoOf, NOTE_TEXT, STATUS_COLOR, SIDE_EFFECTS } from "./spar.js";
-import { newCode, parseCode, fighterOf, trainerName } from "./lan.js";
+import { newCode, parseCode, fighterOf, clampFighter, trainerName } from "./lan.js";
 const STAGE_STATS = ["atk", "def", "spa", "spd", "spe"];
 import { duel } from "./react.js";
 import { reactionAnim, focusEdge, onFocus, onStatus, onSeason, onFidget, onCelebrate, battle, battleSpots, reactIcon, sparPair, teasePair, attackPair, teaseSpot, onPoke, TEASE_GAP, shaken, dropTarget, onDizzy, SPAR_GAP, onCombo, COMBO_GAP, onStir, sleepAfter, effectiveMood, pose, megaShown } from "./react.js";
@@ -6875,8 +6875,11 @@ export default class PokemonHerd extends View {
         const team = ps.map(([s, p]) => {
           const mega = !p.form && this.lanMega.has(s) && megaForm(p.dex, p.megaKind);
           const k = fighterKey(p.dex, { form: p.form, mega: mega ? (mega.kind ?? "") : null });
-          return fighterOf(p, k, fightSide(p, k, s));
+          // Clamped as the friend's screen clamps it (decodeMsg): both play the same three, and
+          // what's sent is what the game allows (a nickname 12 at most).
+          return clampFighter(fighterOf(p, k, fightSide(p, k, s)));
         });
+        if (team.includes(null)) return;
         setShared(LAN_NAME_KEY, name);
         setShared(LAN_KEY, { role, code, name, team, at: Date.now(), ...(role === "host" ? { seed: Math.floor(Math.random() * 4294967296) } : {}), phase: role === "host" ? "open" : "joining" });
         this.lanNaming = false;
