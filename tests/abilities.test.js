@@ -464,3 +464,18 @@ test("sleep: 1 to 3 turns lost, then it wakes and moves; on the fight's rnd", as
     assert.equal(statusSkip(s, () => 0.5), null, "awake: it moves");
   }
 });
+
+// Wonder Guard keeps off damaging moves that aren't super effective, never a status move (the AI
+// still uses Thunder Wave, Spore on a shown Shedinja); Sap Sipper, a Grass move, Spore too.
+test("Wonder Guard doesn't block status moves; Sap Sipper does block Spore", async () => {
+  const { knownImmune, immuneTo, newSide } = await import("../mods/pokemon-herd/abilities.js");
+  const { pickMove } = await import("../mods/pokemon-herd/moves.js");
+  const wg = { ...newSide("wonder-guard"), revealed: true };
+  const spore = { name: "Spore", type: "grass", status: true, inflict: "slp" }, wave = { name: "Thunder Wave", type: "electric", status: true, inflict: "par" };
+  assert.ok(!knownImmune(wg, spore) && !knownImmune(wg, wave));
+  assert.ok(immuneTo(wg, { name: "Tackle", type: "normal", eff: 1 }), "a plain hit still kept off");
+  assert.ok(knownImmune({ ...newSide("sap-sipper"), revealed: true }, spore));
+  // The AI, catching a shown Shedinja (292): Spore first.
+  const how = { moves: ["Spore", "Thunder Wave", "Energy Ball", "Body Slam"], ai: true, dmgOf: () => 0.2, targetHp: 1, stages: {}, selfHp: 1, first: true, catching: true, koAt: 2, immune: (m) => knownImmune(wg, m) };
+  for (let i = 0; i < 50; i++) assert.equal(pickMove("756", "292", Math.random, how).name, "Spore");
+});

@@ -190,7 +190,7 @@ export function knownImmune(def, move, slots = null) {
 export function immuneTo(def, move, eff = move?.eff ?? 1) {
   if (IMMUNE[def.ab]?.type === move?.type) return true;
   if (def.item === "air-balloon" && !def.used && move?.type === "ground") return true; // (its balloon up)
-  return def.ab === "wonder-guard" && eff <= 1;
+  return def.ab === "wonder-guard" && !move?.status && eff <= 1; // (Wonder Guard: damaging moves only, never a status move)
 }
 
 // One hit from `att` at `def` with `move` (moves.js pickMove: its type, name, physical, stab, eff,

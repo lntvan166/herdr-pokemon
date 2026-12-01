@@ -183,7 +183,7 @@ test("a spar: a sleep move puts it to sleep; asleep it loses its turns; seeded, 
       // Never more than 3 turns asleep in a row.
       const runs = r.turns.filter((t) => t.by === "b").map((t) => (t.skip === "slp" ? "z" : ".")).join("").split(".");
       assert.ok(runs.every((x) => x.length <= 3), runs.join("|"));
-      assert.ok(r.stay.b.st.status === "slp" || r.stay.b.st.status == null || r.stay.b.st.status);
+      if (r.stay.b.st.status === "slp") assert.ok([0, 1, 2, 3].includes(r.stay.b.st.sleep), `carried: ${r.stay.b.st.sleep} turns left`); // (0: it wakes on its next turn)
     }
     // A Grass type: Spore never (the AI sees its type); Overcoat (not shown): Spore does nothing.
     for (let s = 1; s <= 20; s++) for (const t of sparTurns({ key: "756", moves: ["Spore", "Energy Ball"], ab: "" }, { key: "1", moves: ["Tackle"], ab: "" }, seeded(s)).turns) assert.notEqual(t.move?.name, "Spore");
@@ -200,5 +200,7 @@ test("a spar: a sleep move puts it to sleep; asleep it loses its turns; seeded, 
   const a = { x: 0 }, b = { x: 100 };
   duel(a, b, S, S, 0, r);
   const notes = [...a.react.seq, ...b.react.seq].filter((x) => x.note).map((x) => NOTE_TEXT[x.note[0]][x.note[1]]);
-  if (r.turns.some((t) => t.effect === "slp")) { assert.ok(notes.includes("Spore!"), notes.join(" / ")); assert.ok(notes.includes("It fell asleep!")); }
+  assert.ok(r.turns.some((t) => t.effect === "slp"), "seed 3: Spore lands");
+  assert.ok(notes.includes("Spore!"), notes.join(" / "));
+  assert.ok(notes.includes("It fell asleep!"));
 });
