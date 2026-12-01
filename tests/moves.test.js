@@ -337,3 +337,20 @@ test("pickMove against the types it has now (Protean's)", () => {
   assert.equal(pickMove(68, 908, () => 0.99, { moves: ["Close Combat"] }).eff, 2);
   assert.equal(pickMove(68, 908, () => 0.99, { moves: ["Close Combat"], targetTypes: ["grass"] }).eff, 1);
 });
+
+// Catching a wild one: a status that makes it easier to catch first (Thunder Wave: paralysed, ×1.5),
+// every time; once it has a status, the attacks as before. (Not a burn or poison: their hurt each
+// turn could knock it out, the catch lost.)
+test("catching: Thunder Wave first, always; once it's paralysed, attacks", () => {
+  const moves = ["Thunderbolt", "Thunder Wave", "Quick Attack", "Iron Tail"];
+  const ai = (more) => ({ moves, ai: true, dmgOf: (m) => (m.name === "Thunderbolt" ? 0.3 : 0.15), targetHp: 1, stages: {}, selfHp: 1, first: true, catching: true, koAt: 2, ...more });
+  const count = (more) => { let n = 0; for (let i = 0; i < 300; i++) if (pickMove("25", "16", Math.random, ai(more)).name === "Thunder Wave") n++; return n; };
+  assert.equal(count({}), 300, "no status yet: Thunder Wave, every time");
+  assert.equal(count({ targetHp: 0.4, first: false }), 300, "worn down too");
+  { let n = 0; for (let i = 0; i < 300; i++) if (pickMove("25", "130", Math.random, ai({})).name === "Thunder Wave") n++; assert.equal(n, 300, "on a Gyarados (Thunderbolt ×4) too"); }
+  assert.equal(count({ targetStatus: "par" }), 0, "paralysed: attacks");
+  assert.equal(count({ targetStatus: "brn" }), 0, "any status already: attacks");
+  // A burn or poison never, catching (it could faint from it).
+  const wisp = (more) => { let n = 0; for (let i = 0; i < 200; i++) if (pickMove("94", "16", Math.random, { ...ai(more), moves: ["Shadow Ball", "Will-O-Wisp", "Toxic", "Sludge Bomb"] }).name.match(/Will-O-Wisp|Toxic/)) n++; return n; };
+  assert.equal(wisp({}), 0);
+});

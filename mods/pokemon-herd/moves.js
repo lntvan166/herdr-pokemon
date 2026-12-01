@@ -216,6 +216,9 @@ export const risenDash = (name) => (MOVE_FLAGS[name] ?? "").includes("c");
 function inflictScore(m, how, target, rnd, canKO) {
   if (canKO || !canStatus({ status: how.targetStatus ?? null, ab: "", confused: how.targetConfused ?? 0 }, m.inflict, typesOf(target))) return 80;
   if (how.catching && m.inflict !== "par") return 80;
+  // Catching: paralysed it's easier to catch (trainer.js catchChance ×1.5), so that first, before
+  // any attack (one ×4 too); it has a status already, it's never this (above).
+  if (how.catching) return 110;
   let sc = 100;
   const st = statsFull(target);
   if (m.inflict === "brn" && st[1] > st[3]) sc += 2;
