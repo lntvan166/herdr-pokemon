@@ -208,22 +208,25 @@ export const judgedType = (target) => TYPE_ORDER.reduce((best, t) => (effectOn(t
 // Smash, Foul Play, High Jump Kick), else fires from where it stands, whatever it rose from (its
 // damage still its own kind's). `dash` on the move: fx.js travelOf.
 export const risenDash = (name) => (MOVE_FLAGS[name] ?? "").includes("c");
-// A status move's score (Will-O-Wisp, Thunder Wave, Toxic), as the games' trainer AI: never (80)
-// on one that has a status already or can't have this one (its type: a Fire type burns not), or
+// A status move's score (Will-O-Wisp, Thunder Wave, Toxic, Spore), as the games' trainer AI: never (80)
+// on one that has a status already or can't have this one (its type: a Fire type burns not; a
+// Grass type and Spore; its ability shown, `how.immune`), or
 // when it can finish it now; from 100, Will-O-Wisp +2 on one that hits physically, Thunder Wave
 // +2 on one faster (or a wild one to be caught: easier, paralysed), Toxic +1 on one well, −2 when
 // it's low itself. `how.targetStatus`: the other's status now.
 function inflictScore(m, how, target, rnd, canKO) {
-  if (canKO || !canStatus({ status: how.targetStatus ?? null, ab: "", confused: how.targetConfused ?? 0 }, m.inflict, typesOf(target))) return 80;
-  if (how.catching && m.inflict !== "par") return 80;
-  // Catching: paralysed it's easier to catch (trainer.js catchChance ×1.5), so that first, before
-  // any attack (one ×4 too); it has a status already, it's never this (above).
-  if (how.catching) return 110;
+  if (canKO || !canStatus({ status: how.targetStatus ?? null, ab: "", confused: how.targetConfused ?? 0 }, m.inflict, typesOf(target), m.name) || how.immune?.(m)) return 80;
+  if (how.catching && m.inflict !== "par" && m.inflict !== "slp") return 80;
+  // Catching: asleep (trainer.js catchChance ×2.5) or paralysed (×1.5) it's easier to catch, so
+  // that first, a sleep move before Thunder Wave, before any attack (one ×4 too); it has a status
+  // already, it's never this (above).
+  if (how.catching) return m.inflict === "slp" ? 112 : 110;
   let sc = 100;
   const st = statsFull(target);
   if (m.inflict === "brn" && st[1] > st[3]) sc += 2;
   if (m.inflict === "par" && (how.slower || how.catching)) sc += 2;
   if (m.inflict === "psn" && (how.targetHp ?? 1) > 0.5) sc += 1;
+  if (m.inflict === "slp" && how.slower) sc += 1; // (asleep, it can't strike first)
   if ((how.selfHp ?? 1) < 0.4) sc -= 2;
   return sc;
 }
@@ -284,7 +287,7 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   // typeless (it hits anything), 50, a quarter of its own health back on it (abilities.js
   // selfHurt). (Two such, neither able to hurt the other, fought on for ever.)
   const touches = (m) => !m.status && effOf(m) > 0 && !how.immune?.({ ...m, eff: effOf(m) });
-  const setupLeft = (m) => m.status && (m.inflict ? canStatus({ status: how.targetStatus ?? null, ab: "", confused: how.targetConfused ?? 0 }, m.inflict, typesOf(target)) : m.stages.some(([st, n]) => n > 0 && (how.stages?.[st] ?? 0) < 6));
+  const setupLeft = (m) => m.status && (m.inflict ? canStatus({ status: how.targetStatus ?? null, ab: "", confused: how.targetConfused ?? 0 }, m.inflict, typesOf(target), m.name) && !how.immune?.(m) : m.stages.some(([st, n]) => n > 0 && (how.stages?.[st] ?? 0) < 6));
   if (set.length && !how.meant && !set.some(touches) && !set.some(setupLeft)) { // (`how.meant`: chosen already, for another: a switch)
     const crit = rnd() < CRIT;
     return { type: "typeless", name: "Struggle", physical: true, ultimate: false, crit, miss: false, stab: false, power: 50, mul: crit ? CRIT_HIT : 1, eff: 1, missRate: 0, struggle: true };

@@ -181,10 +181,11 @@ export const fastInWeather = (side, weather) => !!WEATHER_SPEED[side.ab]?.includ
 // move only once it's shown in this battle (Levitate as Earthquake missed it, Intimidate as they
 // met), or when its kind has only the one (Rotom's Levitate); its Air Balloon is in plain sight.
 // `slots`: its kind's ability slots (slotsOf).
+// A status move its ability spares it (Insomnia on Hypnosis, Soundproof on Sing) counts too.
 export function knownImmune(def, move, slots = null) {
   const only = slots && new Set(slots.filter(Boolean)).size === 1;
   if (def.item === "air-balloon" && !def.used && move?.type === "ground") return true;
-  return (def.revealed || only) && immuneTo(def, move);
+  return !!(def.revealed || only) && (immuneTo(def, move) || (!!move?.inflict && !canStatus({ status: null, ab: def.ab, confused: 0 }, move.inflict, [], move.name)));
 }
 export function immuneTo(def, move, eff = move?.eff ?? 1) {
   if (IMMUNE[def.ab]?.type === move?.type) return true;
@@ -341,11 +342,18 @@ export function selfHurt(att, move, r, dealt, ratio = 1, def = null) {
 // Speed halved), poisoned (an eighth each exchange), frozen (no move till it thaws, one time in
 // five). One at a time; none on a type immune (Fire burns not, Electric isn't paralysed, Poison
 // and Steel aren't poisoned, Ice doesn't freeze) or an ability that keeps it off (Limber, Water
-// Veil, Immunity, Magma Armor…). `side.status`: "brn" | "par" | "psn" | "frz" | null.
+// Veil, Immunity, Magma Armor…). Asleep (Gen 5 on): 1 to 3 turns lost (`side.sleep`: those left),
+// then it wakes and moves that turn; Insomnia, Vital Spirit, Sweet Veil never; a Grass type and
+// Overcoat not by a powder (Spore, Sleep Powder), Soundproof not by a sound (Sing, Grass Whistle).
+// `side.status`: "brn" | "par" | "psn" | "frz" | "slp" | null.
 const STATUS_TYPE_IMMUNE = { brn: ["fire"], par: ["electric"], psn: ["poison", "steel"], frz: ["ice"] };
-const STATUS_ABIL_IMMUNE = { brn: ["water-veil", "water-bubble", "thermal-exchange"], par: ["limber"], psn: ["immunity", "pastel-veil"], frz: ["magma-armor"] };
-export const STATUS_NAMES_SHORT = { brn: "BRN", par: "PAR", psn: "PSN", frz: "FRZ" };
-export const STATUS_SAY = { brn: "It's burned!", par: "It's paralyzed!", psn: "It's poisoned!", frz: "It's frozen solid!", cnf: "It became confused!" };
+const STATUS_ABIL_IMMUNE = { brn: ["water-veil", "water-bubble", "thermal-exchange"], par: ["limber"], psn: ["immunity", "pastel-veil"], frz: ["magma-armor"], slp: ["insomnia", "vital-spirit", "sweet-veil"] };
+// The status moves that are powders or sounds (the games' flags), by name.
+const POWDER_MOVES = new Set(["Spore", "Sleep Powder"]), SOUND_MOVES = new Set(["Sing", "Grass Whistle"]);
+export const STATUS_NAMES_SHORT = { brn: "BRN", par: "PAR", psn: "PSN", frz: "FRZ", slp: "SLP" };
+export const STATUS_SAY = { brn: "It's burned!", par: "It's paralyzed!", psn: "It's poisoned!", frz: "It's frozen solid!", slp: "It fell asleep!", cnf: "It became confused!" };
+// Asleep: how many turns it loses (1 to 3), on the fight's rnd.
+export const sleepTurns = (rnd = Math.random) => 1 + Math.floor(rnd() * 3);
 // Confusion, as the games' (Gen 7 on): 2 to 5 turns; each, before its move, one time in three it
 // hits itself instead (a typeless 40, physical, its own Attack on its own Defense). Switching out
 // ends it. `side.confused`: its turns left.
@@ -358,17 +366,22 @@ export function confusedTurn(side, rnd = Math.random) {
   return rnd() < 1 / 3 ? "hurt" : null;
 }
 export const CONFUSE_POWER = 40;
-export function canStatus(side, what, types = []) {
+// `move`: the status move's name, if one gives it (a powder, a sound: who's spared).
+export function canStatus(side, what, types = [], move = null) {
   // Confused (cnf): apart from the rest (a burned one can be confused too), while it's in; Own Tempo never.
   if (what === "cnf") return !side.confused && side.ab !== "own-tempo";
   if (!what || side.status) return false;
+  if (POWDER_MOVES.has(move) && (types.includes("grass") || side.ab === "overcoat")) return false;
+  if (SOUND_MOVES.has(move) && side.ab === "soundproof") return false;
   if (STATUS_TYPE_IMMUNE[what]?.some((t) => types.includes(t))) return false;
   if (STATUS_ABIL_IMMUNE[what]?.includes(side.ab) || side.ab === "comatose" || side.ab === "purifying-salt") return false;
   return true;
 }
-// Its turn, if a status takes it: "frz" (still frozen), "par" (fully paralysed), "thaw" (it thawed:
-// it moves), or null.
+// Its turn, if a status takes it: "frz" (still frozen), "par" (fully paralysed), "slp" (fast
+// asleep), "thaw" (it thawed: it moves), "wake" (it woke up: it moves), or null. (Asleep: no roll,
+// its turns counted down.)
 export function statusSkip(side, rnd = Math.random) {
+  if (side.status === "slp") { if ((side.sleep ?? 0) > 0) { side.sleep--; return "slp"; } side.status = null; side.sleep = 0; return "wake"; }
   if (side.status === "frz") { if (rnd() < 0.2) { side.status = null; return "thaw"; } return "frz"; }
   if (side.status === "par" && rnd() < 0.25) return "par";
   return null;
@@ -383,7 +396,7 @@ export function contactStatus(def, att, move, landed, attTypes = [], rnd = Math.
   att.status = what;
   return what;
 }
-export const SKIP_SAY = { frz: "Frozen solid!", par: "Fully paralyzed!", thaw: "It thawed out!" };
+export const SKIP_SAY = { frz: "Frozen solid!", par: "Fully paralyzed!", slp: "Fast asleep!", thaw: "It thawed out!", wake: "It woke up!" };
 // The end of an exchange: its burn or poison (Poison Heal: an eighth back instead; Heatproof: a
 // burn's halved; Magic Guard: none), as a health change (negative: hurt) and its words.
 export function statusEnd(side) {

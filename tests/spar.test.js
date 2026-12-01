@@ -161,3 +161,44 @@ test("sparTurns options: starting health and the most rounds; without them, the 
   const capped = sparTurns({ key: 213 }, { key: 213 }, rng(3), id, null, { rounds: 1 });
   assert.ok(capped.turns.length <= 2);
 });
+
+// A sleep move in a spar (Spore): it falls asleep, loses 1 to 3 turns ("Fast asleep!"), then wakes
+// and moves; all on the spar's rnd (a friend's battle: the same on both screens).
+test("a spar: a sleep move puts it to sleep; asleep it loses its turns; seeded, no Math.random", async () => {
+  const { duel } = await import("../mods/pokemon-herd/react.js");
+  const seeded = (s) => () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  const real = Math.random;
+  Math.random = () => { throw new Error("Math.random reached"); };
+  let slept = 0, skips = 0, woke = 0, immune = 0;
+  try {
+    for (let s = 1; s <= 60; s++) {
+      const a = { key: "756", moves: ["Spore", "Energy Ball"], ab: "" }, b = { key: "143", moves: ["Body Slam"], ab: "" }; // Shiinotic vs Snorlax
+      const r = sparTurns(a, b, seeded(s), (m) => m, null, { rounds: 6 });
+      assert.deepEqual(r, sparTurns(a, b, seeded(s), (m) => m, null, { rounds: 6 }));
+      for (const t of r.turns) {
+        if (t.move?.name === "Spore" && t.effect === "slp") { slept++; assert.equal(t.dmg, 0); assert.equal(NOTE_TEXT.effect.slp, "It fell asleep!"); }
+        if (t.skip === "slp") { skips++; assert.equal(t.by, "b"); assert.equal(NOTE_TEXT.skip.slp, "Fast asleep!"); }
+        if (t.woke) { woke++; assert.equal(t.by, "b"); assert.ok(t.move, "it wakes and moves that turn"); }
+      }
+      // Never more than 3 turns asleep in a row.
+      const runs = r.turns.filter((t) => t.by === "b").map((t) => (t.skip === "slp" ? "z" : ".")).join("").split(".");
+      assert.ok(runs.every((x) => x.length <= 3), runs.join("|"));
+      assert.ok(r.stay.b.st.status === "slp" || r.stay.b.st.status == null || r.stay.b.st.status);
+    }
+    // A Grass type: Spore never (the AI sees its type); Overcoat (not shown): Spore does nothing.
+    for (let s = 1; s <= 20; s++) for (const t of sparTurns({ key: "756", moves: ["Spore", "Energy Ball"], ab: "" }, { key: "1", moves: ["Tackle"], ab: "" }, seeded(s)).turns) assert.notEqual(t.move?.name, "Spore");
+    for (let s = 1; s <= 20; s++) for (const t of sparTurns({ key: "756", moves: ["Spore", "Energy Ball"], ab: "" }, { key: "205", moves: ["Tackle"], ab: "overcoat" }, seeded(s)).turns) {
+      if (t.move?.name === "Spore") { assert.notEqual(t.effect, "slp"); if (t.effect === "immune") immune++; }
+      assert.notEqual(t.skip, "slp");
+    }
+  } finally { Math.random = real; }
+  assert.ok(slept > 0 && skips > 0 && woke > 0 && immune > 0, `${slept} ${skips} ${woke} ${immune}`);
+  assert.equal(NOTE_TEXT.skip.wake, "It woke up!");
+  // Played on the strip: Spore's name, then "It fell asleep!" over the other.
+  const r = sparTurns({ key: "756", moves: ["Spore"], ab: "" }, { key: "143", moves: ["Body Slam"], ab: "" }, seeded(3));
+  const S = { has: new Set(["Attack", "SpAttack", "Hurt"]), msOf: () => 600 };
+  const a = { x: 0 }, b = { x: 100 };
+  duel(a, b, S, S, 0, r);
+  const notes = [...a.react.seq, ...b.react.seq].filter((x) => x.note).map((x) => NOTE_TEXT[x.note[0]][x.note[1]]);
+  if (r.turns.some((t) => t.effect === "slp")) { assert.ok(notes.includes("Spore!"), notes.join(" / ")); assert.ok(notes.includes("It fell asleep!")); }
+});

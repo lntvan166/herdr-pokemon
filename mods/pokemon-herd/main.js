@@ -79,7 +79,7 @@ import { SIG_SELF, SIG_RECOIL } from "./sig-moves.js";
 import { FORM_ITEM_IDS, REGION_MAPS, KEPT_ITEMS } from "./form-items.js";
 const SELF_STAGES = { ...GEN_SELF, ...SIG_SELF }, RECOIL = { ...GEN_RECOIL, ...SIG_RECOIL };
 import { MOVE_FLAGS } from "./ability-data.js";
-import { locks, contactStatus, confuseTurns, confusedTurn, CONFUSE_POWER, abilityOf, abilityName, abilityText, rollAbil, isHidden, works, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageBy, stageWords, selfHurt, sayName, quickClaw, leftovers, lockOf, slotsOf, megaAbility, megaEvolve, suckerFails, knownImmune, CRASH, IGNORE_STAGES, CHOICE, canStatus, statusSkip, statusEnd, orbStatus, STATUS_SAY, SKIP_SAY, STATUS_NAMES_SHORT } from "./abilities.js";
+import { locks, contactStatus, confuseTurns, confusedTurn, CONFUSE_POWER, sleepTurns, abilityOf, abilityName, abilityText, rollAbil, isHidden, works, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageBy, stageWords, selfHurt, sayName, quickClaw, leftovers, lockOf, slotsOf, megaAbility, megaEvolve, suckerFails, knownImmune, CRASH, IGNORE_STAGES, CHOICE, canStatus, statusSkip, statusEnd, orbStatus, STATUS_SAY, SKIP_SAY, STATUS_NAMES_SHORT } from "./abilities.js";
 import { RAID_REST, RAID_WORK, MAX_EGGS, EGG_MS, eggsOn, outbreakOfDay, outbreakAt, outbreakPick, outbreakPace, newRaid, loadRaid, raidPhase, laysEgg, raidHit, cooldownLeft, raidReward, bossPick, BOSS_SIZE, COUNTER_MS, BOSS_PUSH } from "./events.js";
 import { restSpot, roomAt, campSeats } from "./rest.js";
 import { typeOf, TYPE_ICON, TYPES, TYPE_COLOR, typeText, typeLabel } from "./types.js";
@@ -680,6 +680,9 @@ function fxResidue(id, kind, style, cx, headY, ground, t, first, ms = RESIDUE_MS
         .transition("width", { duration: 700, easing: "ease-out" }).transition("height", { duration: 700, easing: "ease-out" })
         .transition("left", { duration: 700, easing: "ease-out" }).transition("top", { duration: 700, easing: "ease-out" }).transition("opacity", { duration: 800 });
     }),
+    // Asleep (fallen asleep, a turn lost to it): its sleeping balloon (art/emotes zz) over its head, drifting up a little.
+    sleep: () => [emote("zz").id(`${id}-zz`).absolute().left(cx - EMOTE_PX / 2 + 6).top(first ? headY - EMOTE_PX - 2 : headY - EMOTE_PX - 8).opacity(0.85)
+      .transition("top", { duration: Math.max(200, ms - RESIDUE_FADE), easing: "ease-out" })],
     // Thawing: its ice breaking, bits flying off.
     thaw: () => [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1.4]].map(([sx, sy], k) => fxOnce(`${id}-${k}`, first,
       { x: cx + sx * 7, y: mid + sy * 7, w: 6, h: 5, o: 0.95 }, { x: cx + sx * 24, y: mid + sy * 18 + 6, w: 3, h: 3, o: 0 }, 600, (el) => el.bg("#d8f6ff"))),
@@ -1114,11 +1117,11 @@ const abilLine = (pick, slot) => { const ab = abilityOf(pick, slot); return ab ?
 // and power, accuracy, priority, what it does besides and what it costs, what it rises to (1 in 8),
 // and how well it suits this one (its own type ×1.5, its stronger side). Lines.
 const STAT_NAME = { atk: "Attack", def: "Defense", spa: "Sp. Atk", spd: "Sp. Def", spe: "Speed" };
-const AILMENT = { par: "paralyse", brn: "burn", psn: "poison", frz: "freeze", flinch: "make it flinch", cnf: "confuse" };
+const AILMENT = { par: "paralyse", brn: "burn", psn: "poison", frz: "freeze", flinch: "make it flinch", cnf: "confuse", slp: "put it to sleep" };
 function moveFacts(m, key) {
   const out = [];
   const pct = (x) => `${Math.round(x * 100)}%`;
-  if (m.status && m.inflict) return [`Status move: may ${AILMENT[m.inflict] ?? m.inflict} it (${Math.round(100 * (1 - missOf(m.name)))}% accuracy)${m.inflict === "cnf" ? ": 2 to 5 turns, 1 in 3 it hits itself" : ""}`];
+  if (m.status && m.inflict) return [`Status move: may ${m.inflict === "slp" ? "put it to sleep" : `${AILMENT[m.inflict] ?? m.inflict} it`} (${Math.round(100 * (1 - missOf(m.name)))}% accuracy)${m.inflict === "cnf" ? ": 2 to 5 turns, 1 in 3 it hits itself" : m.inflict === "slp" ? ": 1 to 3 turns" : ""}`];
   if (m.status) {
     out.push(`Setup move: raises its own ${m.stages.filter(([, n]) => n > 0).map(([st, n]) => `${STAT_NAME[st]} ${"+".repeat(n)}${n}`).join(", ")}${m.stages.some(([, n]) => n < 0) ? `, lowers ${m.stages.filter(([, n]) => n < 0).map(([st, n]) => `${STAT_NAME[st]} ${n}`).join(", ")}` : ""}. No damage; kept while it stays in.`);
     return out;
@@ -4392,7 +4395,7 @@ export default class PokemonHerd extends View {
               keepHp(pane, { hp: outM.hp, at: now });
               this.note(outM, "Regenerator! +33%", now, 2500);
             }
-            if (outAb === "natural-cure" && v.statuses?.[outAddr]) { v.statuses[outAddr] = null; this.note(outM, "Natural Cure!", now, 2500); }
+            if (outAb === "natural-cure" && v.statuses?.[outAddr]) { v.statuses[outAddr] = null; if (v.sleeps) v.sleeps[outAddr] = 0; this.note(outM, "Natural Cure!", now, 2500); }
           }
           v.abil.own = drop.addr; v.abil.o = newSide(ownAb, 1, ownGear);
           if (fresh) { v.abil.idx = idxNow; v.abil.w = newSide(wildAb, 1, wildGear); }
@@ -4429,6 +4432,9 @@ export default class PokemonHerd extends View {
         // yours by its strip spot (v.statuses), its on it (v.pick.status). Written back at the end.
         v.statuses ??= {};
         so.status = v.statuses[drop.addr] ?? null; sw.status = v.pick.status ?? null;
+        // Asleep: the turns each has yet to lose (abilities.js statusSkip), kept as its status is.
+        v.sleeps ??= {};
+        so.sleep = v.sleeps[drop.addr] ?? 0; sw.sleep = v.pick.sleep ?? 0;
         const ownTypesSt = typesOf(ownKey), wildTypesSt = typesOf(wildKey);
         // Supreme Overlord's count: yours down in this trainer's battle; the trainer's, those before.
         so.fallen = v.trainer?.fallen ?? 0; sw.fallen = v.trainer?.idx ?? 0;
@@ -4550,7 +4556,11 @@ export default class PokemonHerd extends View {
         const statusSaid = { own: "", wild: "" }; // (said over yours, over its: "It's burned!")
         const inflictOn = (m, target, types, k) => {
           if (m.miss) { statusSaid[k] = `${m.name} missed!`; return; }
-          if (canStatus(target, m.inflict, types)) { if (m.inflict === "cnf") target.confused = confuseTurns(); else target.status = m.inflict; statusSaid[k] = STATUS_SAY[m.inflict]; }
+          if (canStatus(target, m.inflict, types, m.name)) {
+            if (m.inflict === "cnf") target.confused = confuseTurns(); else target.status = m.inflict;
+            if (m.inflict === "slp") target.sleep = sleepTurns(); // (1 to 3 turns lost)
+            statusSaid[k] = STATUS_SAY[m.inflict];
+          }
           else statusSaid[k] = "It doesn't affect it!";
         };
         const skipped = { own: null, wild: null }; // (a turn lost, or thawed: drawn, statusAura)
@@ -4566,7 +4576,7 @@ export default class PokemonHerd extends View {
           if (so.recharge) { so.recharge = false; ownIdle = true; setupSaid.own = "It must recharge!"; return; }
           const sk = statusSkip(so);
           skipped.own = sk;
-          if (sk === "thaw") costSaid.own.push(SKIP_SAY.thaw);
+          if (sk === "thaw" || sk === "wake") costSaid.own.push(SKIP_SAY[sk]);
           else if (sk) { ownIdle = true; setupSaid.own = SKIP_SAY[sk]; return; }
           if (ownFlinched) { ownIdle = true; setupSaid.own = "It flinched!"; return; }
           const cf = confusedTurn(so);
@@ -4611,7 +4621,7 @@ export default class PokemonHerd extends View {
           if (sw.recharge) { sw.recharge = false; wildIdle = true; setupSaid.wild = "It must recharge!"; back = { hp: so.hp, dmg: 0, strong: false, eff: 1, text: "", fainted: false, setup: true }; return; }
           const sk = statusSkip(sw);
           skipped.wild = sk;
-          if (sk === "thaw") costSaid.wild.push(SKIP_SAY.thaw);
+          if (sk === "thaw" || sk === "wake") costSaid.wild.push(SKIP_SAY[sk]);
           else if (sk || wildFlinched) { wildIdle = true; setupSaid.wild = sk ? SKIP_SAY[sk] : "It flinched!"; back = { hp: so.hp, dmg: 0, strong: false, eff: 1, text: "", fainted: false, setup: true }; return; }
           { const cf = confusedTurn(sw);
             if (cf === "end") costSaid.wild.push("It snapped out of its confusion!");
@@ -4667,6 +4677,7 @@ export default class PokemonHerd extends View {
         if (wildUp) { const e = statusEnd(sw); if (e.delta) { endW = e.delta; sw.hp = clamp(sw.hp + e.delta, 0, 1); costSaid.wild.push(e.word); } const o = orbStatus(sw, wildTypesSt); if (o) { sw.status = orbW = o; costSaid.wild.push(STATUS_SAY[o]); } }
         // (Written back: kept for the next exchange, and for a ball's odds, statusCatch.)
         v.statuses[drop.addr] = so.status ?? null; v.pick.status = sw.status ?? null;
+        v.sleeps[drop.addr] = so.status === "slp" ? so.sleep ?? 0 : 0; v.pick.sleep = sw.status === "slp" ? sw.sleep ?? 0 : 0;
         // It struck first and yours fainted: yours never got its move off.
         const ownStrikes = !switched && !(wildFirst && (back?.fainted || wildRecoil?.fainted));
         if (!ownStrikes) hit = { hp: wildRecoil ? wildRecoil.hp : Number.isFinite(v.pick.hp) ? v.pick.hp : 1, dmg: 0, strong: false, eff: 1, text: "", fainted: !!wildRecoil?.fainted };

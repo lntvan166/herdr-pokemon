@@ -354,3 +354,20 @@ test("catching: Thunder Wave first, always; once it's paralysed, attacks", () =>
   const wisp = (more) => { let n = 0; for (let i = 0; i < 200; i++) if (pickMove("94", "16", Math.random, { ...ai(more), moves: ["Shadow Ball", "Will-O-Wisp", "Toxic", "Sludge Bomb"] }).name.match(/Will-O-Wisp|Toxic/)) n++; return n; };
   assert.equal(wisp({}), 0);
 });
+
+// Catching: asleep it's easier still (×2.5, as frozen), so a sleep move first, before Thunder Wave
+// (×1.5), every time; once it has a status, attacks. One it can't put to sleep (Spore on a Grass
+// type: powder): Thunder Wave.
+test("catching: a sleep move first, then Thunder Wave; on one with a status, attacks", () => {
+  const moves = ["Spore", "Thunder Wave", "Energy Ball", "Body Slam"]; // (Shiinotic learns all four)
+  const ai = (more) => ({ moves, ai: true, dmgOf: (m) => (m.name === "Energy Ball" ? 0.3 : 0.2), targetHp: 1, stages: {}, selfHp: 1, first: true, catching: true, koAt: 2, ...more });
+  const used = (target, more) => { const c = {}; for (let i = 0; i < 300; i++) { const n = pickMove("756", target, Math.random, ai(more)).name; c[n] = (c[n] ?? 0) + 1; } return c; };
+  assert.deepEqual(used("16", {}), { Spore: 300 }, "no status yet: Spore, every time");
+  assert.deepEqual(used("16", { targetHp: 0.4, first: false }), { Spore: 300 }, "worn down too");
+  for (const st of ["slp", "par"]) { const c = used("16", { targetStatus: st }); assert.ok(!c.Spore && !c["Thunder Wave"], `${st}: attacks (${JSON.stringify(c)})`); }
+  assert.deepEqual(used("1", {}), { "Thunder Wave": 300 }, "a Grass type: no Spore (powder), Thunder Wave");
+  // Not catching: sleep as any status move, from 100 (no 112).
+  const plain = (more) => ({ moves: ["Hypnosis", "Thunder Wave"], ai: true, dmgOf: () => 0, targetHp: 1, stages: {}, selfHp: 1, first: true, ...more });
+  const c = {}; for (let i = 0; i < 200; i++) { const n = pickMove("97", "16", Math.random, plain({ slower: true })).name; c[n] = (c[n] ?? 0) + 1; }
+  assert.ok(c["Thunder Wave"] === 200, `slower: Thunder Wave (+2) over Hypnosis (+1): ${JSON.stringify(c)}`);
+});

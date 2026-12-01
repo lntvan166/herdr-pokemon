@@ -65,8 +65,12 @@ for (const r of await csv("pokemon_moves.csv")) {
 }
 // Status moves that give the other a status, as the games' (no damage): [type, status, accuracy]
 // by name, and which species learn each (STATUS_LEARNS: dex → indices into STATUS_NAMES).
-const STATUS_NAMES = ["Will-O-Wisp", "Thunder Wave", "Toxic", "Confuse Ray", "Supersonic", "Sweet Kiss"];
-const STATUS_OF = { "Will-O-Wisp": "brn", "Thunder Wave": "par", Toxic: "psn", "Confuse Ray": "cnf", Supersonic: "cnf", "Sweet Kiss": "cnf" }; // (cnf: confused)
+// (New ones appended: STATUS_LEARNS' indices into the old keep their meaning. Not Yawn: drowsy
+// first, asleep the turn after, a state of its own.)
+const STATUS_NAMES = ["Will-O-Wisp", "Thunder Wave", "Toxic", "Confuse Ray", "Supersonic", "Sweet Kiss",
+  "Spore", "Sleep Powder", "Hypnosis", "Sing", "Grass Whistle", "Lovely Kiss", "Dark Void"];
+const STATUS_OF = { "Will-O-Wisp": "brn", "Thunder Wave": "par", Toxic: "psn", "Confuse Ray": "cnf", Supersonic: "cnf", "Sweet Kiss": "cnf", // (cnf: confused)
+  Spore: "slp", "Sleep Powder": "slp", Hypnosis: "slp", Sing: "slp", "Grass Whistle": "slp", "Lovely Kiss": "slp", "Dark Void": "slp" }; // (slp: asleep)
 const statusMoves = {};
 for (const n of STATUS_NAMES) {
   const id = idOf[n], m = movesCsv.find((x) => x.id === id);
@@ -97,7 +101,7 @@ export const CONFUSE = ${JSON.stringify(confuse)};
 export const SETUP = ${JSON.stringify(setup)};
 export const SETUP_NAMES = ${JSON.stringify(SETUP_NAMES)};
 export const SETUP_LEARNS = ${JSON.stringify(learnsOut)};
-// Status moves (Will-O-Wisp, Thunder Wave, Toxic): [type, status, accuracy]; which species learn each.
+// Status moves (Will-O-Wisp, Thunder Wave, Toxic, Spore…): [type, status, accuracy]; which species learn each.
 export const STATUS_MOVES = ${JSON.stringify(statusMoves)};
 export const STATUS_NAMES = ${JSON.stringify(STATUS_NAMES)};
 export const STATUS_LEARNS = ${JSON.stringify(statusOut)};

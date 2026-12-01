@@ -231,6 +231,8 @@ export function duel(a, b, A, B, now, fight, at = null) {
     const k = tn.by, dk = k === "a" ? "b" : "a", S = side[k], D = side[dk];
     // Leftovers at the round's end (spar.js `left`: each one's health after): its words, its bar.
     const leftNotes = () => { if (!tn.left) return; for (const [kk, h] of Object.entries(tn.left)) seq[kk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["recoil", "Leftovers"], hp: h }); t += NOTE_MS + 100; };
+    // It woke up (asleep before): said first, then its turn.
+    if (tn.woke) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["skip", "wake"] }); t += NOTE_MS + 100; }
     // It can't move (paralysed, frozen, flinched): a shudder and the game's words.
     if (tn.skip) {
       seq[k].push({ at: t, until: t + NOTE_MS, anim: reactionAnim("startle", S.has), note: ["skip", tn.skip] });
@@ -243,8 +245,10 @@ export function duel(a, b, A, B, now, fight, at = null) {
       const sa = reactionAnim("special", S.has) ?? reactionAnim("spar", S.has);
       const sd = len(S, sa, 700);
       seq[k].push({ at: t, until: t + sd, anim: sa });
-      seq[k].push({ at: t + Math.round(sd * 0.4), until: t + Math.round(sd * 0.4) + NOTE_MS, anim: null, note: ["setup", `${tn.move.name}|${tn.setup ?? ""}`] });
+      seq[k].push({ at: t + Math.round(sd * 0.4), until: t + Math.round(sd * 0.4) + NOTE_MS, anim: null, note: ["setup", tn.move.inflict ? tn.move.name : `${tn.move.name}|${tn.setup ?? ""}`] });
       t += Math.max(sd, Math.round(sd * 0.4) + NOTE_MS) + 200;
+      // A status move (Spore): what it did to the other ("It fell asleep!", "It doesn't affect it!"), or its miss.
+      if (tn.move.inflict && (tn.effect || tn.move.miss)) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: tn.effect ? ["effect", tn.effect] : ["effect", "missed"] }); t += NOTE_MS + 100; }
       leftNotes();
       continue;
     }

@@ -336,6 +336,13 @@ test("statuses: immunities, turns lost, burn, poison, Guts, Orbs", async () => {
   assert.equal(A.orbStatus(A.newSide("", 1, { item: "flame-orb" }), ["fire"]), null);
   const c0 = T.catchChance("poke-ball", { dex: 16, hp: 0.5 }), c1 = T.catchChance("poke-ball", { dex: 16, hp: 0.5, status: "par" });
   assert.ok(c1 > c0);
+  // Asleep, as frozen: ×2.5 (the games' best).
+  const base = T.catchChance("poke-ball", { dex: 10, hp: 1 }, null);
+  const frz = T.catchChance("poke-ball", { dex: 10, hp: 1, status: "frz" }), slp = T.catchChance("poke-ball", { dex: 10, hp: 1, status: "slp" });
+  assert.equal(slp, frz);
+  assert.ok(slp > c1 && slp > base);
+  const pidgey = (status) => T.catchChance("poke-ball", { dex: 144, hp: 1, status }); // (a low rate: under the 0.95 cap)
+  assert.ok(Math.abs(pidgey("slp") / pidgey(undefined) - 2.5) < 1e-9, String(pidgey("slp") / pidgey(undefined)));
 });
 
 test("Chloroblast costs half its health; Thunderclap fails as Sucker Punch does", async () => {
@@ -407,4 +414,53 @@ test("Protean changes its type even when its first move misses", async () => {
   const r = onHit(att, newSide(""), { type: "ice", physical: true, stab: false, mul: 0, miss: true, eff: 1 }, {}, () => 0.99);
   assert.equal(att.typeAs, "ice");
   assert.deepEqual(r.said.att, ["protean:ice"]);
+});
+
+// Sleep, as the games' (Gen 5 on): Spore, Sleep Powder, Hypnosis, Sing, Grass Whistle, Lovely Kiss,
+// Dark Void; 1 to 3 turns asleep, then it wakes and moves that turn. Insomnia, Vital Spirit, Sweet
+// Veil, Comatose never; a Grass type and Overcoat not by powder (Spore, Sleep Powder); Soundproof
+// not by sound (Sing, Grass Whistle); one with a status already never.
+test("sleep: who can be put to sleep, by which move", async () => {
+  const { canStatus, newSide, knownImmune } = await import("../mods/pokemon-herd/abilities.js");
+  const { STATUS_MOVES } = await import("../mods/pokemon-herd/move-stages.js");
+  for (const n of ["Spore", "Sleep Powder", "Hypnosis", "Sing", "Grass Whistle", "Lovely Kiss", "Dark Void"]) assert.equal(STATUS_MOVES[n][1], "slp", n);
+  assert.equal(STATUS_MOVES.Spore[2], 100);
+  assert.equal(STATUS_MOVES["Sleep Powder"][2], 75);
+  assert.equal(STATUS_MOVES["Dark Void"][2], 50);
+  assert.equal(STATUS_MOVES.Yawn, undefined);
+  assert.ok(canStatus(newSide(""), "slp", ["normal"], "Hypnosis"));
+  for (const ab of ["insomnia", "vital-spirit", "sweet-veil", "comatose"]) assert.ok(!canStatus(newSide(ab), "slp", ["normal"], "Hypnosis"), ab);
+  assert.ok(!canStatus({ ...newSide(""), status: "par" }, "slp", ["normal"], "Hypnosis"), "one at a time");
+  assert.ok(!canStatus(newSide(""), "slp", ["grass"], "Spore"), "powder: not a Grass type");
+  assert.ok(!canStatus(newSide(""), "slp", ["grass", "poison"], "Sleep Powder"));
+  assert.ok(!canStatus(newSide("overcoat"), "slp", ["bug"], "Spore"), "powder: not Overcoat");
+  assert.ok(canStatus(newSide(""), "slp", ["grass"], "Hypnosis"), "a Grass type sleeps by Hypnosis");
+  assert.ok(canStatus(newSide("overcoat"), "slp", ["bug"], "Sing"));
+  assert.ok(!canStatus(newSide("soundproof"), "slp", ["normal"], "Sing"), "sound: not Soundproof");
+  assert.ok(!canStatus(newSide("soundproof"), "slp", ["normal"], "Grass Whistle"));
+  assert.ok(canStatus(newSide("soundproof"), "slp", ["normal"], "Spore"));
+  // Shown (or its kind's only one), the AI knows: Insomnia on Hypnosis.
+  const ins = { ...newSide("insomnia"), revealed: true };
+  assert.ok(knownImmune(ins, { name: "Hypnosis", type: "psychic", status: true, inflict: "slp" }));
+  assert.ok(!knownImmune(newSide("insomnia"), { name: "Hypnosis", type: "psychic", status: true, inflict: "slp" }), "not yet shown");
+  assert.ok(!knownImmune({ ...newSide(""), revealed: true }, { name: "Hypnosis", type: "psychic", status: true, inflict: "slp" }));
+});
+
+test("sleep: 1 to 3 turns lost, then it wakes and moves; on the fight's rnd", async () => {
+  const { statusSkip, sleepTurns, newSide, STATUS_SAY, SKIP_SAY, STATUS_NAMES_SHORT } = await import("../mods/pokemon-herd/abilities.js");
+  assert.equal(sleepTurns(() => 0), 1);
+  assert.equal(sleepTurns(() => 0.5), 2);
+  assert.equal(sleepTurns(() => 0.99), 3);
+  assert.equal(STATUS_SAY.slp, "It fell asleep!");
+  assert.equal(SKIP_SAY.slp, "Fast asleep!");
+  assert.equal(SKIP_SAY.wake, "It woke up!");
+  assert.equal(STATUS_NAMES_SHORT.slp, "SLP");
+  for (const n of [1, 2, 3]) {
+    const s = { ...newSide(""), status: "slp", sleep: n };
+    const seen = [];
+    for (let i = 0; i < 5 && s.status; i++) seen.push(statusSkip(s, () => { throw new Error("no roll while asleep"); }));
+    assert.deepEqual(seen, [...Array(n).fill("slp"), "wake"], String(n));
+    assert.equal(s.status, null);
+    assert.equal(statusSkip(s, () => 0.5), null, "awake: it moves");
+  }
 });
