@@ -115,6 +115,7 @@ const LAN_HOME = 150, LAN_APART = 50, LAN_BAND = LAN_HOME + 2 * LAN_APART + 30, 
 // A friend's battle keeps time with the friend's screen: each walk takes as long whatever the
 // strip's width (in and off, up to meet, back), each step from when the one before was due to end.
 const LAN_IN_MS = 3500, LAN_MEET_MS = 1400, LAN_BACK_MS = 1400;
+const LAN_ERROR_MS = 20000; // what went wrong stays on the strip this long, unless OK'd
 const LABEL_H = 18; // name tag under the feet
 const TAG_LINES = 2; // lines kept under each row for names: fixed, so the ground lines never move
 const FEET = 24; // ground line, px above the strip's bottom
@@ -1709,8 +1710,13 @@ export default class PokemonHerd extends View {
     // counts (handed over: no cancel, the new leader takes it up): its run stops, no second poller.
     if (run && (room?.code !== run.code || !this.leader)) { run.signal.handoff = room?.code === run.code; run.signal.aborted = true; this.lanRun = null; }
     if (!room || !this.leader) return;
-    // The result said long enough: done with.
+    // The result said long enough: done with. What went wrong too, a little longer (OK sooner).
     if (room.phase === "done" && now - (room.doneAt ?? 0) > LAN_SAY_MS) { setShared(LAN_KEY, null); return; }
+    if (room.phase === "error") {
+      if (!Number.isFinite(room.errorAt)) setShared(LAN_KEY, { ...room, errorAt: now });
+      else if (now - room.errorAt > LAN_ERROR_MS) setShared(LAN_KEY, null);
+      return;
+    }
     // A match that never got a free strip (a raid held it ten minutes) or never finished playing:
     // its result is known all the same (and the friend's screen played it), so it's finished here
     // without the show, the record written once.
@@ -5995,7 +6001,7 @@ export default class PokemonHerd extends View {
         .child(h_flex().id("pokemon-lan").h(16).px(6).gap(4).rounded(8).items_center().text_size(10).bg("#00000080").text_color("#ffffff")
           .child(lanSays.text)
           .when(!!act, (el) => el.child("·").child(div().id(act === "OK" ? "lan-ok" : "lan-cancel").font_bold().cursor_pointer().hover((st) => st.text_color(t.accent))
-            .on_click((_e, cx) => { this.lanDrop(); cx.notify(); })
+            .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.lanDrop(); cx.notify(); }) // (as the strip's other buttons: the ground under it takes the press otherwise)
             .child(act)))));
     }
     // Battle sounds, on or off at a click (Settings → Sound too).

@@ -347,7 +347,7 @@ test("battle a friend on the strip: the room waits there, a friend joins, winner
     const text = drawn(st);
     assert.match(text, /Waiting · K7F2QX/);
     assert.match(text, /Cancel/);
-    assert.ok(K.handlers["lan-cancel:on_click"]);
+    assert.ok(K.handlers["lan-cancel:on_mouse_down:left"]);
     assert.equal(w.msgs("K7F2QX")[0].k, "host");
     assert.equal(w.msgs("K7F2QX")[0].ver, ids.VERSION);
     // The friend joins (their screen: joinRoom).
@@ -475,7 +475,7 @@ test("battle a friend on the strip: each thing that goes wrong, said, and OK cle
       const text = drawn(st);
       assert.ok(text.includes(said), `${what}: said on the strip`);
       assert.match(text, /OK/);
-      click("lan-ok:on_click");
+      click("lan-ok:on_mouse_down:left");
       assert.equal(H.store.get(LAN) ?? null, null, `${what}: OK clears it`);
       st.tick(acx);
       st.render(cx);
@@ -630,6 +630,23 @@ test("battle a friend on the strip: two widths, two tick rates, the same moments
   assert.deepEqual(b, a, "each fight at the same moment on both");
 });
 
+test("battle a friend on the strip: what went wrong goes by itself after a while, not OK'd", async () => {
+  seed();
+  const clock = lanClock();
+  try {
+    H.store.set(LAN, { role: "guest", code: "K7F2QX", name: "Mai", team: await lanTeam([6, 37, 133]), at: Date.now(), phase: "error", error: "You both need the same version (you 2.47.5, them 2.47.2)" });
+    const st = lanStrip(), acx = lanCx();
+    st.leader = true;
+    st.tick(acx);
+    assert.match(drawn(st), /same version/);
+    clock.add(10000); st.tick(acx);
+    assert.equal(H.store.get(LAN)?.phase, "error", "still said a while");
+    clock.add(11000); st.tick(acx);
+    assert.equal(H.store.get(LAN) ?? null, null, "then gone");
+    assert.doesNotMatch(drawn(st), /same version/);
+  } finally { clock.restore(); lanStop(); }
+});
+
 test("battle a friend on the strip: Cancel closes the room (a cancel on the relay) and forgets it", async () => {
   seed();
   const w = await lanWorld();
@@ -639,7 +656,7 @@ test("battle a friend on the strip: Cancel closes the room (a cancel on the rela
     st.tick(acx);
     await settle(() => H.store.get(LAN).posted);
     drawn(st);
-    click("lan-cancel:on_click");
+    click("lan-cancel:on_mouse_down:left");
     assert.equal(H.store.get(LAN) ?? null, null);
     st.tick(acx);
     await settle(() => w.msgs("K7F2QX").some((m) => m.k === "cancel"));
