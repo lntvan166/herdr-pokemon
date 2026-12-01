@@ -289,11 +289,13 @@ export function throwBall(ball, pick, rnd = Math.random, bait = null, how = {}) 
 }
 // Which ball a click throws (`items`: the Bag's counts), or null: the one chosen in the Bag
 // (`chosen`, any, the Master Ball too) while there are some; else (Auto) the cheapest first, an
-// Ultra Ball first for a shiny, an Alpha or a legendary, and never the Master Ball.
+// Ultra Ball first for a shiny or a legendary (a Great Ball for an Alpha), and never the Master Ball.
 export function ballFor(items, pick, chosen = null) {
   if (BALLS.includes(chosen) && (items[chosen] ?? 0) > 0) return chosen;
   // A Master Ball only when you choose it: Auto keeps it (an Ultra Ball for a rare one).
-  const order = isLegendary(pick.dex) || pick.shiny || pick.alpha ? ["ultra-ball", "great-ball", "poke-ball"]
+  // (An Alpha, common enough to use them all up: a Great Ball first, the Ultra Balls kept for shinies and legendaries.)
+  const order = isLegendary(pick.dex) || pick.shiny ? ["ultra-ball", "great-ball", "poke-ball"]
+    : pick.alpha ? ["great-ball", "poke-ball", "ultra-ball"]
     : ["poke-ball", "great-ball", "ultra-ball"];
   return order.find((id) => (items[id] ?? 0) > 0) ?? null;
 }

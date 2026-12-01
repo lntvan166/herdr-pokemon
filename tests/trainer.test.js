@@ -47,6 +47,12 @@ test("ballFor: cheapest first; an Ultra Ball for a rare one; the Master Ball onl
   const all = { "poke-ball": 1, "great-ball": 1, "ultra-ball": 1, "master-ball": 1 };
   assert.equal(ballFor(all, { dex: 25 }), "poke-ball");
   assert.equal(ballFor(all, { dex: 25, shiny: true }), "ultra-ball");
+  // An Alpha (a Shadow one too): a Great Ball first, the Ultra Balls kept for shinies and legendaries.
+  assert.equal(ballFor(all, { dex: 25, alpha: true }), "great-ball");
+  assert.equal(ballFor(all, { dex: 25, alpha: true, shadow: true }), "great-ball");
+  assert.equal(ballFor({ "poke-ball": 2, "ultra-ball": 2 }, { dex: 25, alpha: true }), "poke-ball", "no Great Ball: a Poké Ball, the Ultras still kept");
+  assert.equal(ballFor({ "ultra-ball": 2 }, { dex: 25, alpha: true }), "ultra-ball", "nothing else: an Ultra Ball");
+  assert.equal(ballFor(all, { dex: 25, alpha: true, shiny: true }), "ultra-ball", "a shiny Alpha: an Ultra Ball");
   assert.equal(ballFor(all, { dex: 150 }), "ultra-ball"); // a legendary: Auto keeps the Master Ball
   assert.equal(ballFor({ "master-ball": 3, "poke-ball": 1 }, { dex: 150 }), "poke-ball");
   assert.equal(ballFor(all, { dex: 150 }, "master-ball"), "master-ball"); // chosen
@@ -369,9 +375,10 @@ test("Auto Berry: the best for a rare one, a Razz only when the ball would likel
   assert.equal(baitFor({}, { dex: 3 }, "poke-ball", "pinap-berry"), null); // none left
   assert.equal(baitFor(all, { dex: 3 }, null, AUTO_BAIT), null); // no ball
 });
-test("Auto ball: an Alpha gets the best, as a shiny does", () => {
-  const items = { "poke-ball": 5, "ultra-ball": 2 };
-  assert.equal(ballFor(items, { dex: 16, alpha: true }), "ultra-ball");
+test("Auto ball: an Alpha gets a Great Ball first; the Ultra Balls are a shiny's and a legendary's", () => {
+  const items = { "poke-ball": 5, "great-ball": 3, "ultra-ball": 2 };
+  assert.equal(ballFor(items, { dex: 16, alpha: true }), "great-ball");
+  assert.equal(ballFor(items, { dex: 16, shiny: true }), "ultra-ball");
   assert.equal(ballFor(items, { dex: 16 }), "poke-ball");
 });
 

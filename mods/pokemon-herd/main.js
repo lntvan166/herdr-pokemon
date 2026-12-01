@@ -6766,7 +6766,7 @@ export default class PokemonHerd extends View {
                 .text_size(12).font_semibold().bg(on || has ? t.solid : t.border).text_color(on || has ? t.solid_foreground : t.dim)
                 .when(on || has, (e2) => e2.cursor_pointer().on_click((_e, cx) => { setShared(BALL_KEY, on ? null : sel); cx.notify(); }))
                 .child(on ? "Back to Auto" : "Throw this one"))
-              .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.dim).child(on ? "Thrown at every wild Pokémon, till you run out (then Auto)." : "Auto: the cheapest; an Ultra Ball for a shiny, an Alpha or a legendary; never the Master Ball (choose it yourself). Right-click a wild one to switch.")));
+              .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.dim).child(on ? "Thrown at every wild Pokémon, till you run out (then Auto)." : "Auto: the cheapest; a Great Ball for an Alpha, an Ultra Ball for a shiny or a legendary; never the Master Ball (choose it yourself). Right-click a wild one to switch.")));
           })
           .when(ITEMS[sel].kind === "ball", (el) => el
             .child(div().text_size(12).text_color(t.muted).child(`Odds a throw: ${Math.round(100 * catchChance(sel, { dex: 1 }))}% for a first stage (Bulbasaur), ${Math.round(100 * catchChance(sel, { dex: 3 }))}% for a final one (Venusaur), ${Math.round(100 * catchChance(sel, { dex: 150 }))}% for a legendary. A miss: it may run, the likelier the more balls it has dodged (2% more each, 10% at most).`))
