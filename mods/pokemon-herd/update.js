@@ -1,5 +1,6 @@
 // Is there a newer release on GitHub? An installed copy never updates by itself, so once a day the
 // strip reads id.js from the repo and compares its VERSION with this one's. Pure.
+import { isText, sizeOf, readBack } from "./files.js";
 
 // Versions are semver ("1.2.3"). Before 1.0.0 they were dates ("2026.11.11.4"); id.js keeps one
 // such date in a comment ahead of the real one, which copies from then read first and find newer.
@@ -59,30 +60,93 @@ export function progressAt(p, now = Date.now()) {
   return a;
 }
 
-export async function installUpdate(io, { app, repo, running, src, force = false, onStep = () => {} }) {
+// Writing on a shaky fs (Herdr's on Windows wrote bytes as 0-byte files and emptied the mod):
+// text files go as text (files.js isText); a pre-flight writes a text and a binary probe and reads
+// them back before any installed file is touched (text broken: it stops; bytes broken: they go
+// by `copy` (from, to) => true, curl file:// in Herdr, and if that fails too it stops); every
+// file is read back after it's written (wrong: `copy` once for bytes, still wrong: it stops,
+// naming the file). Errors carry `step` ("check", "write") and `to` (the version) for the log.
+// (`probe`: the folder the probes go in, the release's own by default.)
+export async function installUpdate(io, opts) {
+  let version;
+  try {
+    return await install(io, opts, (v) => { version = v; });
+  } catch (e) {
+    if (e && typeof e === "object") e.to ??= version;
+    throw e;
+  }
+}
+
+const stop = (msg, step, more = {}) => Object.assign(new Error(msg), { step, ...more });
+const NOTHING = "nothing was changed";
+
+// Is the file at `path` exactly `want` (a string, or bytes)?
+async function same(io, path, want) {
+  const text = typeof want === "string";
+  const got = await (text ? io.readFile(path, "utf8") : io.readFile(path)).catch(() => null);
+  if (sizeOf(got) !== sizeOf(want)) return false;
+  for (let i = 0; i < want.length; i++) if (got[i] !== want[i]) return false;
+  return true;
+}
+
+// The pre-flight: "fs" (bytes write fine) or "copy" (bytes only by `copy`); throws when neither
+// works. `sample`: a binary file of the release, [path, bytes], to try `copy` on.
+async function preflight(io, dir, copy, sample) {
+  const t = `${dir}/.probe-text.txt`, b = `${dir}/.probe-bytes.bin`, c = `${dir}/.probe-copy.bin`;
+  const text = "Pokérdr probe: text\n";
+  const bytes = new Uint8Array(64).map((_, i) => i);
+  const wrote = (p, data) => io.writeFile(p, data).then(() => same(io, p, data), () => false);
+  try {
+    if (!(await wrote(t, text))) throw stop(`Herdr can't write files here: ${NOTHING}`, "check");
+    if (!sample || (await wrote(b, bytes))) return "fs";
+    if (copy && (await copy(sample[0], c).catch(() => false)) && (await same(io, c, sample[1]))) return "copy";
+    throw stop(`Herdr writes binary files empty here and copying them with curl failed too: ${NOTHING}`, "check");
+  } finally {
+    for (const p of [t, b, c]) await io.unlink?.(p)?.catch?.(() => null);
+  }
+}
+
+async function install(io, { app, repo, running, src, force = false, onStep = () => {}, copy = null, probe }, setVersion) {
   const read = (p) => io.readFile(p, "utf8");
   const has = (p) => io.exists(p);
-  // A folder's files, read: [[relative path, contents]], main.js last.
+  const readAny = (p) => (isText(p) ? read(p) : io.readFile(p));
+  // A folder's files, read: [[relative path, contents (text or bytes), where it's from]], main.js last.
   const load = async (from, rel = "") => {
     const out = [];
     for (const e of await io.readdir(from, { withFileTypes: true })) {
       const p = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) out.push(...(await load(`${from}/${e.name}`, p)));
-      else out.push([p, await io.readFile(`${from}/${e.name}`)]);
+      else out.push([p, await readAny(`${from}/${e.name}`), `${from}/${e.name}`]);
     }
     return out.sort(([a], [b]) => (a === "main.js") - (b === "main.js"));
   };
+  let mode = "fs";
+  // One file written and read back; bytes that read back wrong go by `copy`, once.
+  const put = async (dest, data, from) => {
+    const text = typeof data === "string";
+    const n = sizeOf(data);
+    const check = async () => (await readBack(io, dest, text)) === n;
+    const bad = (why) => stop(`couldn't write ${dest}${why ? `: ${why}` : " (it reads back wrong)"}`, "write", { file: dest });
+    if (text || mode === "fs") {
+      try { await io.writeFile(dest, data); } catch (e) { if (text || !copy || !from) throw bad(e?.message ?? String(e)); }
+      if (await check()) return;
+      if (text) throw bad();
+    }
+    if (copy && from && (await copy(from, dest).catch(() => false)) && (await check())) return;
+    throw bad();
+  };
   let written = 0, toWrite = 0;
   const writeAll = async (files, to) => {
-    for (const [p, data] of files) {
+    for (const [p, data, from] of files) {
       onStep({ phase: "write", n: written++, total: toWrite });
       const dir = p.includes("/") ? `${to}/${p.slice(0, p.lastIndexOf("/"))}` : to;
       await io.mkdir(dir, { recursive: true });
-      await io.writeFile(`${to}/${p}`, data);
+      await put(`${to}/${p}`, data, from);
     }
   };
   const copyTree = async (from, to) => writeAll(await load(from), to);
   const version = versionIn(await read(`${src}/id.js`));
+  setVersion(version);
   if (!force && !isNewer(version, running)) throw new Error(`the download is ${version ?? "no version"}, not newer than ${running}`);
   onStep({ phase: "read" });
   const files = await load(src); // all of it, before a single file is written
@@ -97,6 +161,9 @@ export async function installUpdate(io, { app, repo, running, src, force = false
   }
   const targets = mine.length ? mine : all;
   if (!targets.length) throw new Error("this mod's folder wasn't found under mods/");
+  // Before a single installed file is touched: can this fs write text, and bytes?
+  const sample = files.find(([, data]) => typeof data !== "string" && sizeOf(data) > 0);
+  mode = await preflight(io, probe ?? src.replace(/[\\/][^\\/]+$/, ""), copy, sample && [sample[2], sample[1]]);
   toWrite = files.length * targets.length;
   const out = [];
   // The new id.js as text, read as such (no TextDecoder: Herdr's runtime on macOS has none, and
@@ -105,8 +172,8 @@ export async function installUpdate(io, { app, repo, running, src, force = false
   for (const dir of targets) {
     const name = /^export const MOD = "(.*)";/m.exec(await read(`${dir}/id.js`))?.[1];
     // Its own MOD name kept in id.js as it's written (not after: no moment with another name).
-    const mineFiles = files.map(([p, data]) => (p === "id.js" && name
-      ? [p, newId.replace(/^export const MOD = .*$/m, `export const MOD = "${name}";`)] : [p, data]));
+    const mineFiles = files.map(([p, data, from]) => (p === "id.js" && name
+      ? [p, newId.replace(/^export const MOD = .*$/m, `export const MOD = "${name}";`), from] : [p, data, from]));
     await writeAll(mineFiles, dir);
     out.push({ dir, version });
   }
@@ -120,8 +187,8 @@ export async function installUpdate(io, { app, repo, running, src, force = false
       if (e.isDirectory()) await copyTree(`${side}/${e.name}`, `${to}/${e.name}`);
       else if (e.name === "mod.json" && (await has(`${to}/mod.json`))) {
         const json = await read(`${to}/mod.json`);
-        await io.writeFile(`${to}/mod.json`, json.replace(/"version":\s*"[0-9.]*"/, `"version": "${sv}"`));
-      } else await io.writeFile(`${to}/${e.name}`, await io.readFile(`${side}/${e.name}`));
+        await put(`${to}/mod.json`, json.replace(/"version":\s*"[0-9.]*"/, `"version": "${sv}"`));
+      } else await put(`${to}/${e.name}`, await readAny(`${side}/${e.name}`), `${side}/${e.name}`);
     }
     out.push({ dir: to, version: sv });
   }

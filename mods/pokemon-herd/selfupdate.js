@@ -1,10 +1,11 @@
 // Updating this mod in place (curl and tar, then files copied with fs: no shell, so it works on
 // Windows too), and patching Better Sidebar to draw the agent cards (patch, through a shell).
 // Each throws a short message.
-import { exec, appHome } from "herdr";
+import { exec, appHome, window as herdrWindow } from "herdr";
 import * as fs from "fs/promises";
 import { MOD, REPO, VERSION } from "./id.js";
 import { installUpdate, progressAt } from "./update.js";
+import { copyByCurl, curlFlags, appendLog } from "./files.js";
 
 const MOD_DIR = `${appHome()}/mods/${MOD}`;
 const SIDEBAR_DIR = `${appHome()}/mods/better-sidebar`;
@@ -50,7 +51,24 @@ let lastDownload = 8000;
 const step = (s) => Object.assign(updateStep, { at: Date.now(), n: undefined, total: undefined, ...s });
 export const updateProgress = (now = Date.now()) => (updateStep.phase ? { phase: updateStep.phase, f: progressAt({ ...updateStep, expect: lastDownload }, now) } : null);
 
+// A failed update is logged, a line each (time, version from→to, step, why, the file if a write
+// failed), the last 50, in data/<MOD>/update.log; the error says where it is.
+const LOG_REL = `data/${MOD}/update.log`;
 export async function updateNow(app = appHome()) {
+  try {
+    return await updateSteps(app);
+  } catch (e) {
+    const why = String(e?.message ?? e);
+    const line = `${new Date().toISOString()} ${VERSION}→${e?.to ?? "?"} ${e?.step ?? updateStep.phase ?? "start"}: ${why}`;
+    await appendLog(fs, `${appHome()}/${LOG_REL}`, line).catch(() => null);
+    throw new Error(`${why} (see ${LOG_REL})`);
+  } finally {
+    if (updateStep.phase !== "done") step({ phase: null }); // failed: no bar
+  }
+}
+
+async function updateSteps(app) {
+  const windows = (() => { try { return herdrWindow()?.platform === "windows"; } catch { return false; } })();
   const tmp = `${appHome()}/data/${MOD}/update-${Date.now()}`;
   await fs.mkdir(tmp, { recursive: true });
   try {
@@ -58,7 +76,7 @@ export async function updateNow(app = appHome()) {
     const url = `https://codeload.github.com/${REPO}/tar.gz/refs/heads/main`;
     step({ phase: "download" });
     const t0 = Date.now();
-    const d = await run(["curl", "/usr/bin/curl"], ["-sfL", "--retry", "2", "--connect-timeout", "10", "-o", tgz, url], 120000);
+    const d = await run(["curl", "/usr/bin/curl"], [...curlFlags(windows), "-sfL", "--retry", "2", "--connect-timeout", "10", "-o", tgz, url], 120000);
     if (d.code !== 0) throw new Error(`download failed: ${lastLine(d)}`);
     lastDownload = Math.max(1000, Date.now() - t0);
     step({ phase: "unpack" });
@@ -67,12 +85,12 @@ export async function updateNow(app = appHome()) {
     const top = (await fs.readdir(tmp, { withFileTypes: true })).find((e) => e.isDirectory());
     const src = top && `${tmp}/${top.name}/mods/pokemon-herd`;
     if (!src || !(await fs.exists(`${src}/main.js`))) throw new Error("the download has no mods/pokemon-herd");
-    const done = await installUpdate(fs, { app, repo: REPO, running: VERSION, src, onStep: (s) => { if (s.phase === "write") Object.assign(updateStep, s); else step(s); } });
+    // Bytes that Herdr's fs writes wrong (empty, on Windows) are copied by curl file:// instead.
+    const done = await installUpdate(fs, { app, repo: REPO, running: VERSION, src, copy: (from, to) => copyByCurl(exec, from, to), onStep: (s) => { if (s.phase === "write") Object.assign(updateStep, s); else step(s); } });
     step({ phase: "done" });
     return done;
   } finally {
     await removeTree(tmp).catch(() => null);
-    if (updateStep.phase !== "done") step({ phase: null }); // failed: no bar
   }
 }
 

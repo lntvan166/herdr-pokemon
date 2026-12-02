@@ -1,19 +1,21 @@
 // Fetches and prepares the art. Nothing Pokémon ships with this mod: on first use it
 // downloads sprite sheets and portraits from PMDCollab's SpriteCollab into
 // ~/.config/herdr-app/data/pokemon-herd/, and cuts them into GIFs with ImageMagick.
-import { exec, appHome } from "herdr";
+import { exec, appHome, window as herdrWindow } from "herdr";
 import * as fs from "fs/promises";
 import { REACTIONS, FIDGETS, FACING } from "./react.js";
 import { sheetPlan, spriteScale } from "./sheets.js";
 import { megasFrom, isStale } from "./megas.js";
 import { versionIn } from "./update.js";
+import { moveFile as moveWith, curlFlags } from "./files.js";
 // Files moved and removed with Herdr's fs, not mv/rm/mkdir: those are shell built-ins on
 // Windows, not programs, so exec can't start them there. (fs has no rename: a move is a copy of
-// the bytes, then the part file removed.)
-async function moveFile(tmp, dest) {
-  await fs.writeFile(dest, await fs.readFile(tmp));
-  await fs.unlink(tmp).catch(() => null);
-}
+// the bytes, read back, by curl file:// when fs wrote them wrong (empty, on Windows), then the
+// part file removed: files.js moveFile.)
+const moveFile = (tmp, dest) => moveWith(fs, exec, tmp, dest);
+// Windows: every curl gets --ssl-no-revoke (files.js curlFlags). Asked each time: there's no
+// window during `herdr-app check`.
+const windows = () => { try { return herdrWindow()?.platform === "windows"; } catch { return false; } };
 const removeFile = (path) => fs.unlink(path).catch(() => null);
 
 import { DATA_REL, REPO, MOD } from "./id.js";
@@ -72,7 +74,7 @@ async function im(kind, args) {
 }
 
 async function curl(pairs) {
-  const args = ["-sfL", "--retry", "2", "--connect-timeout", "10"];
+  const args = [...curlFlags(windows()), "-sfL", "--retry", "2", "--connect-timeout", "10"];
   for (const [file, url] of pairs) args.push("-o", file, url);
   const r = await exec("curl", args);
   if (r.code !== 0) throw new Error(`download failed (curl ${r.code})`);
@@ -82,7 +84,7 @@ async function curl(pairs) {
 // which files are there afterwards.
 async function curlAll(pairs) {
   if (!pairs.length) return new Set();
-  const args = ["-sfL", "--retry", "2", "--connect-timeout", "10", "--parallel", "--parallel-max", "8"];
+  const args = [...curlFlags(windows()), "-sfL", "--retry", "2", "--connect-timeout", "10", "--parallel", "--parallel-max", "8"];
   for (const [file, url] of pairs) args.push("-o", file, url);
   await exec("curl", args);
   const have = new Set();

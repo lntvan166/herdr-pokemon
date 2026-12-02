@@ -24,4 +24,6 @@ export const appHome = () => process.env.POKEMON_TEST_HOME ?? "/nonexistent-poke
 let EXEC = async () => ({ code: 1, stdout: "", stderr: "test" });
 export const __setExec = (f) => { EXEC = f; };
 export const exec = (...a) => EXEC(...a);
-export const window = () => ({ platform: "linux" });
+let PLATFORM = "linux";
+export const __setPlatform = (p) => { PLATFORM = p; };
+export const window = () => ({ platform: PLATFORM });

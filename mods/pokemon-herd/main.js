@@ -808,7 +808,7 @@ const manualUpdate = () => {
   return {
     agent: `Read ~/.config/herdr-app/AGENTS.md, then update the Pokerdr mod in ${dir} from https://github.com/${REPO}: copy its mods/pokemon-herd over that folder (keep the folder's name) and its mods/pokemon-sidebar over mods/pokemon-sidebar.`,
     shell: windows
-      ? `cd $env:TEMP; curl.exe -sfL ${tgz} -o pokerdr.tgz; tar -xzf pokerdr.tgz; Copy-Item -Recurse -Force herdr-pokemon-main\\mods\\pokemon-herd\\* "${win(dir)}"; New-Item -ItemType Directory -Force "${win(side)}" | Out-Null; Copy-Item -Recurse -Force herdr-pokemon-main\\mods\\pokemon-sidebar\\* "${win(side)}"`
+      ? `cd $env:TEMP; curl.exe --ssl-no-revoke -sfL ${tgz} -o pokerdr.tgz; tar -xzf pokerdr.tgz; Copy-Item -Recurse -Force herdr-pokemon-main\\mods\\pokemon-herd\\* "${win(dir)}"; New-Item -ItemType Directory -Force "${win(side)}" | Out-Null; Copy-Item -Recurse -Force herdr-pokemon-main\\mods\\pokemon-sidebar\\* "${win(side)}"`
       : `cd /tmp && curl -sfL ${tgz} | tar -xz && cp -R herdr-pokemon-main/mods/pokemon-herd/. "${dir}/" && mkdir -p "${side}" && cp -R herdr-pokemon-main/mods/pokemon-sidebar/. "${side}/"`,
   };
 };
