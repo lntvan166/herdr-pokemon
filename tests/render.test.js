@@ -1703,6 +1703,43 @@ test("a trainer's battle: Solar Beam charges an exchange, then hits; Shadow Forc
   assert.ok(hit > 0 && dodged > 0, `${hit} ${dodged}`);
 });
 
+// Conditional power in a trainer's battle (abilities.js powerNow): Facade burned is 140; Avalanche
+// (priority −4) moves after, 120 once hit.
+test("a trainer's battle: Facade twice as strong burned; Avalanche last, doubled once hit", () => {
+  seed();
+  const st = view({ rows: 1, scale: 0.75 });
+  st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+  const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+  const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+  st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+  st.trainerArt = { ace: { custom: true, standL: "a.png", walkL: "a.png", standR: "b.png", walkR: "b.png", w: 30, h: 60 } };
+  st.tick(cx);
+  const now = Date.now();
+  const go = (id, statuses = {}) => {
+    st.visitor = { id, pick: { dex: 9, hp: 1, abil: 0, moves: ["Surf"] }, dir: "l", row: 0, from: 800, to: 799, start: now - 9000, dur: 1000, x: 800, purse: 0, statuses,
+      halt: { kind: "trainer", x: 800, at: now, until: now + 60000, icon: "❗", face: "L" },
+      trainer: { cls: "ace", title: "Ace Trainer", name: "Mia", team: [{ dex: 9, moves: ["Surf"] }], idx: 0, waited: true } };
+    Object.assign(st.mons.t1, { x: 760, moving: false, react: null, restUntil: 0, battleUntil: 0, sparNotes: [], hp: 1, hpAt: Date.now() });
+    st.dropAt = { addr: "t1", dizzy: false };
+    st.tick(cx);
+    return st.visitor.fight;
+  };
+  let facade = 0, late = 0;
+  for (let i = 0; i < 8 && (!facade || !late); i++) {
+    setPanes({ ...H.store.get(ids.MOD).panes, p1: { dex: 143, jobs: 1, mega: "off", moves: ["Facade"] } });
+    const f = go(`trfc${i}`, { t1: "brn" });
+    if (f?.ownMove?.name === "Facade") { assert.equal(f.ownMove.power, 140); facade++; }
+    setPanes({ ...H.store.get(ids.MOD).panes, p1: { dex: 461, jobs: 1, mega: "off", moves: ["Avalanche"] } });
+    const a = go(`trav${i}`);
+    if (a?.ownMove?.name === "Avalanche" && a.back && !a.back.setup) {
+      assert.equal(a.wildFirst, true, "Avalanche after Weavile's faster Speed");
+      assert.equal(a.ownMove.power, a.back.dmg > 0 ? 120 : 60);
+      late++;
+    }
+  }
+  assert.ok(facade > 0 && late > 0, `${facade} ${late}`);
+});
+
 // Dynamic Punch (always confuses): the trainer's Pokémon confused; Regenerator: switched out, a third back.
 test("a trainer's battle: Dynamic Punch confuses; Regenerator heals one switched out", () => {
   seed();

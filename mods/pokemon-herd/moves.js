@@ -125,7 +125,8 @@ export const exclusiveOf = (attacker) => {
 // The games' priority: +1 Quick Attack, Mach Punch, Aqua Jet…; +2 Extreme Speed (first even before
 // those). (Grassy Glide: only in Grassy Terrain, which there isn't here.)
 export const PRIORITY = { "Ice Shard": 1, "Sucker Punch": 1, "Quick Attack": 1, "Mach Punch": 1, "Bullet Punch": 1, "Aqua Jet": 1, "Shadow Sneak": 1,
-  "Vacuum Wave": 1, "Accelerock": 1, "Water Shuriken": 1, "Thunderclap": 1, "Extreme Speed": 2 }; // (first whatever the Speed)
+  "Vacuum Wave": 1, "Accelerock": 1, "Water Shuriken": 1, "Thunderclap": 1, "Extreme Speed": 2, // (first whatever the Speed)
+  "Vital Throw": -1, "Beak Blast": -3, "Avalanche": -4, "Revenge": -4, "Circle Throw": -6, "Dragon Tail": -6 }; // (last whatever the Speed)
 // Never twice in a row, as the games' (Gigaton Hammer, Blood Moon): pickMove `how.last`.
 export const NO_REPEAT = new Set(["Gigaton Hammer", "Blood Moon"]);
 export const DRAIN_AT = 0.5; // (its health at or below: a draining move preferred, pickMove)
@@ -149,6 +150,8 @@ export function weatherMiss(name, weather) {
   return missOf(name);
 }
 export const weatherPower = (name, weather) => (name === "Solar Beam" && (RAINY.has(weather) || weather === "snow") ? 0.5 : EXCLUSIVE[name]?.sun && weather === "sunny" ? 1.5 : 1); // (Hydro Steam: stronger in the sun)
+// Weather Ball, as the games': in rain a Water move, in the sun Fire, in snow Ice, twice as strong (100).
+export const WEATHER_BALL = { rain: "water", storm: "water", sunny: "fire", snow: "ice" };
 export const PICK_SHARP = 3; // how strongly it favours its best move: chance ∝ damage^PICK_SHARP
 export const STAB = 1.5; // a move of its own type (same-type attack bonus)
 
@@ -271,7 +274,7 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   const own = typesOf(attacker);
   const stabOf = (t) => (own.includes(t) ? STAB : 1);
   // What each would do (its own move as its rule makes it: Judgment's type, Arrows on a flier).
-  const typeOf = (m) => (EXCLUSIVE[m.name]?.judgment ? judgedType(target) : m.type);
+  const typeOf = (m) => (EXCLUSIVE[m.name]?.judgment ? judgedType(target) : (m.name === "Weather Ball" && WEATHER_BALL[how.weather]) || m.type);
   // `how.targetTypes`: the types it has now, if not its own (Protean's: the AI sees it).
   const effOn = (t) => (how.targetTypes ? effectOnTypes(t, how.targetTypes) : effectOn(t, target));
   const effOf = (m) => { const e = effOn(typeOf(m)); return e === 0 && EXCLUSIVE[m.name]?.flying && typesOf(target).includes("flying") ? 1 : e; };
@@ -363,9 +366,10 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   // Fire Punch risen to Blast Burn hits with its Attack: drawn special, it fell to its weaker side).
   const physical = ex ? ex.physical : base.physical;
   // Judgment: the type that does most to it (its plate's; Arceus is that type: STAB).
-  const type = ex?.judgment ? judgedType(target) : base.type;
+  const ball = !rises && name === "Weather Ball" && WEATHER_BALL[how.weather]; // (Weather Ball in the weather: its type, twice as strong)
+  const type = ex?.judgment ? judgedType(target) : ball || base.type;
   let eff = how.targetTypes ? effectOnTypes(type, how.targetTypes) : effectOn(type, target);
   if (ex?.flying && eff === 0 && typesOf(target).includes("flying")) eff = 1; // Thousand Arrows: a Flying type no shield
   const stab = own.includes(type) || !!ex?.judgment;
-  return { type, name, physical, ultimate, ...(ex ? { exclusive: true } : {}), ...(name !== base.name ? { risen: true, base: base.name } : {}), ...(rises ? { dash: risenDash(name) } : {}), missRate, crit, miss, stab, power: powerOf(name), mul: miss ? 0 : (crit ? CRIT_HIT : 1) * (stab ? STAB : 1) * weatherPower(name, how.weather) * (ex?.seBoost && eff > 1 ? 4 / 3 : 1) * (ex?.fickle && rnd() < 0.3 ? 2 : 1), eff };
+  return { type, name, physical, ultimate, ...(ex ? { exclusive: true } : {}), ...(name !== base.name ? { risen: true, base: base.name } : {}), ...(rises ? { dash: risenDash(name) } : {}), missRate, crit, miss, stab, power: powerOf(name) * (ball ? 2 : 1), mul: miss ? 0 : (crit ? CRIT_HIT : 1) * (stab ? STAB : 1) * weatherPower(name, how.weather) * (ex?.seBoost && eff > 1 ? 4 / 3 : 1) * (ex?.fickle && rnd() < 0.3 ? 2 : 1), eff };
 }

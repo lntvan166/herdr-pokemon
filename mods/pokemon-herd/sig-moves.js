@@ -96,6 +96,7 @@ export const SIG_SELF = {
   "Make It Rain": [1, [["spa", -1]]], "Armor Cannon": [1, [["def", -1], ["spd", -1]]], "Spin Out": [1, [["spe", -2]]],
   "Esper Wing": [1, [["spe", 1]]], "Mystical Power": [1, [["spa", 1]]], "Psyshield Bash": [1, [["def", 1]]],
   "Headlong Rush": [1, [["def", -1], ["spd", -1]]], // (Ursaluna's, as Close Combat)
+  "Torch Song": [1, [["spa", 1]]], "Aqua Step": [1, [["spe", 1]]],
 };
 export const SIG_RECOIL = { "Light of Ruin": 0.5 };
 export const SIG_DRAIN = { "Bitter Blade": 0.5, "Matcha Gotcha": 0.5 };

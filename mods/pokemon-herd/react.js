@@ -270,6 +270,8 @@ export function duel(a, b, A, B, now, fight, at = null) {
     if (tn.drain) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["drain", "drain"], hp: tn.drain.hp }); t += NOTE_MS + 100; }
     if (tn.effect) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.effect] }); t += NOTE_MS + 100; }
     if (tn.effect2) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.effect2] }); t += NOTE_MS + 100; }
+    if (tn.knock) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", "knock"] }); t += NOTE_MS + 100; }
+    if (tn.cure) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.cure] }); t += NOTE_MS + 100; }
     if (tn.fatigue) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", "fatigue"] }); t += NOTE_MS + 100; }
     if (tn.tick) { seq[k].push({ at: t, until: t + NOTE_MS, anim: reactionAnim("startle", S.has), note: ["tick", tn.tick.kind], hp: tn.tick.hp }); t += NOTE_MS + 100; }
     leftNotes();

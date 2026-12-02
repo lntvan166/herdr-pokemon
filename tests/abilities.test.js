@@ -527,3 +527,40 @@ test("chargeTurn: a turn charging, then the hit; Solar Beam not in the sun; Shad
   assert.equal(chargeTurn(s, { name: "Flamethrower" }, null), false);
   for (const n of ["Solar Beam", "Shadow Force", "Phantom Force", "Freeze Shock", "Ice Burn"]) assert.ok(CHARGE[n]?.say, n);
 });
+
+// A move's power as the battle stands (abilities.js powerNow), as the games': Facade ×2 with a
+// status of its own, Hex on one with a status, Venoshock on one poisoned, Brine on one at half or
+// less, Acrobatics with nothing held, Knock Off ×1.5 on one holding something, Bolt Beak moving
+// first, Payback moving second, Avalanche hit first, Assurance on one hurt already this turn,
+// Dragon Energy by its own health, Crush Grip by the target's.
+test("powerNow: conditional power from the battle's state", async () => {
+  const { powerNow } = await import("../mods/pokemon-herd/abilities.js");
+  const P = (name, power, c) => powerNow({ name, power }, c);
+  assert.equal(P("Facade", 70, { selfStatus: "brn" }), 140);
+  assert.equal(P("Facade", 70, { selfStatus: "slp" }), 70);
+  assert.equal(P("Facade", 70, {}), 70);
+  assert.equal(P("Hex", 65, { targetStatus: "par" }), 130);
+  assert.equal(P("Infernal Parade", 60, { targetStatus: "brn" }), 120);
+  assert.equal(P("Venoshock", 65, { targetStatus: "psn" }), 130);
+  assert.equal(P("Venoshock", 65, { targetStatus: "brn" }), 65);
+  assert.equal(P("Barb Barrage", 60, { targetStatus: "psn" }), 120);
+  assert.equal(P("Wake-Up Slap", 70, { targetStatus: "slp" }), 140);
+  assert.equal(P("Smelling Salts", 70, { targetStatus: "par" }), 140);
+  assert.equal(P("Brine", 65, { targetHp: 0.5 }), 130);
+  assert.equal(P("Brine", 65, { targetHp: 0.6 }), 65);
+  assert.equal(P("Acrobatics", 55, { selfItem: "" }), 110);
+  assert.equal(P("Acrobatics", 55, { selfItem: "leftovers" }), 55);
+  assert.equal(P("Knock Off", 65, { targetItem: "leftovers" }), 97.5);
+  assert.equal(P("Knock Off", 65, { targetItem: "" }), 65);
+  assert.equal(P("Bolt Beak", 85, { first: true }), 170);
+  assert.equal(P("Fishious Rend", 85, { first: false }), 85);
+  assert.equal(P("Payback", 50, { first: false }), 100);
+  assert.equal(P("Payback", 50, { first: true }), 50);
+  assert.equal(P("Avalanche", 60, { hurt: true }), 120);
+  assert.equal(P("Revenge", 60, { hurt: false }), 60);
+  assert.equal(P("Assurance", 60, { targetHurt: true }), 120);
+  assert.equal(P("Dragon Energy", 150, { selfHp: 0.5 }), 75);
+  assert.equal(P("Dragon Energy", 150, { selfHp: 1 }), 150);
+  assert.equal(P("Crush Grip", 120, { targetHp: 0.25 }), 30);
+  assert.equal(P("Flamethrower", 90, { selfStatus: "brn", targetHp: 0.1 }), 90);
+});

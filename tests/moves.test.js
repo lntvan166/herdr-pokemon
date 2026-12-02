@@ -388,3 +388,17 @@ test("pickMove: `force` holds it to one move, never risen; NO_REPEAT moves not t
   for (let i = 0; i < 100; i++) if (pickMove("959", "143", Math.random, { moves: ["Gigaton Hammer", "Play Rough"], last: "Play Rough" }).name === "Gigaton Hammer") hammer++;
   assert.ok(hammer > 0);
 });
+
+// Weather Ball as the games: in rain Water, in the sun Fire, in snow Ice, power 100; else Normal 50.
+// The late moves (priority below 0): Avalanche, Revenge −4, Vital Throw −1, Circle Throw −6.
+test("Weather Ball takes the weather's type at 100; the late moves' priority", async () => {
+  const { PRIORITY } = await import("../mods/pokemon-herd/moves.js");
+  for (const [w, t] of [["rain", "water"], ["storm", "water"], ["sunny", "fire"], ["snow", "ice"]]) {
+    const m = pickMove("700", "143", () => 0.5, { moves: ["Weather Ball"], weather: w });
+    assert.deepEqual([m.type, m.power], [t, 100], w);
+  }
+  const n = pickMove("700", "143", () => 0.5, { moves: ["Weather Ball"], weather: "night" });
+  assert.deepEqual([n.type, n.power], ["normal", 50]);
+  assert.equal(pickMove("700", "6", () => 0.5, { moves: ["Weather Ball"], weather: "rain" }).eff, 2, "Water on Charizard");
+  assert.deepEqual([PRIORITY["Circle Throw"], PRIORITY["Dragon Tail"], PRIORITY["Beak Blast"]], [-6, -6, -3]);
+});

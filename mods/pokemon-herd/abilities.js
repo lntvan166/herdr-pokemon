@@ -286,7 +286,7 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
     case "dry-skin": if (type === "fire") def_("dry-skin", 1.25); break;
   }
   // Burned: its physical moves halved (Guts: not).
-  if (att.status === "brn" && physical && att.ab !== "guts") base *= 0.5;
+  if (att.status === "brn" && physical && att.ab !== "guts" && move.name !== "Facade") base *= 0.5; // (Facade: not halved, the games')
   if (def.ab === "marvel-scale" && def.status && physical) def_("marvel-scale", 1 / 1.5);
   // Items: the attacker's (Life Orb ×1.3, a Choice Band or Specs ×1.5 on its side, Expert Belt ×1.2
   // super-effective, Muscle Band or Wise Glasses ×1.1), the target's (Assault Vest: Sp. Def ×1.5;
@@ -406,6 +406,47 @@ export function chargeTurn(side, move, weather = null) {
 }
 // Out of reach this turn (Shadow Force charging): the other's move misses it.
 export const vanished = (side) => !!CHARGE[side?.charging]?.vanish;
+// A move's power as the battle stands, as the games' (`move.power` its own): Facade ×2 with a
+// status of its own (burned, paralysed, poisoned), Hex and Infernal Parade on one with any,
+// Venoshock and Barb Barrage on one poisoned, Wake-Up Slap on one asleep, Smelling Salts on one
+// paralysed, Brine on one at half its health or less, Acrobatics with nothing held, Knock Off ×1.5
+// on one holding something, Bolt Beak and Fishious Rend moving first, Payback moving after,
+// Avalanche and Revenge hit by the other first this turn, Assurance on one hurt already this turn;
+// Dragon Energy (Eruption, Water Spout) 150 × its own health, Crush Grip 120 × the target's.
+// `c`: { selfStatus, targetStatus, selfHp, targetHp, selfItem, targetItem, first (it moves before
+// the target this turn), hurt (the other's move hurt it this turn before it moved), targetHurt }.
+export function powerNow(move, c = {}) {
+  const p = move.power;
+  switch (move.name) {
+    case "Facade": return ["brn", "par", "psn"].includes(c.selfStatus) ? p * 2 : p;
+    case "Hex": case "Infernal Parade": return c.targetStatus ? p * 2 : p;
+    case "Venoshock": case "Barb Barrage": return c.targetStatus === "psn" ? p * 2 : p;
+    case "Wake-Up Slap": return c.targetStatus === "slp" ? p * 2 : p;
+    case "Smelling Salts": return c.targetStatus === "par" ? p * 2 : p;
+    case "Brine": return (c.targetHp ?? 1) <= 0.5 ? p * 2 : p;
+    case "Acrobatics": return c.selfItem ? p : p * 2;
+    case "Knock Off": return c.targetItem ? p * 1.5 : p;
+    case "Bolt Beak": case "Fishious Rend": return c.first ? p * 2 : p;
+    case "Payback": return c.first === false ? p * 2 : p;
+    case "Avalanche": case "Revenge": return c.hurt ? p * 2 : p;
+    case "Assurance": return c.targetHurt ? p * 2 : p;
+    case "Dragon Energy": case "Eruption": case "Water Spout": return Math.max(1, Math.floor(150 * (c.selfHp ?? 1)));
+    case "Crush Grip": return Math.max(1, Math.floor(120 * (c.targetHp ?? 1)));
+  }
+  return p;
+}
+// After a hit landed on one still up: Knock Off takes what it holds ("knock"); Wake-Up Slap wakes
+// one asleep ("woke"), Smelling Salts cures one paralysed ("cured"): `target` its side ({ item }),
+// `st` its status holder ({ status, sleep }). What happened, or null.
+export function afterLanded(move, target, st) {
+  if (move.name === "Knock Off" && target.item) { target.item = ""; return "knock"; }
+  if (move.name === "Wake-Up Slap" && st.status === "slp") { st.status = null; st.sleep = 0; return "woke"; }
+  if (move.name === "Smelling Salts" && st.status === "par") { st.status = null; return "cured"; }
+  return null;
+}
+export const LANDED_SAY = { knock: "Its item was knocked off!", woke: "It woke up!", cured: "Its paralysis was cured!" };
+// False Swipe: it never knocks one out (a sliver left, as the games' 1 HP).
+export const SPARES = new Set(["False Swipe"]);
 // The move it must use this turn, if one holds it (a rampage; a two-turn move's hit), else null.
 export const forcedMove = (side) => side?.rampage?.move ?? side?.charging ?? null;
 // Its turn lost before it could move: a rampage or a charge ends there (the games').

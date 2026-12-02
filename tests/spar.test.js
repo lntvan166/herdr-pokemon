@@ -346,3 +346,54 @@ test("a spar: Solar Beam charges a turn first (not in the sun); Shadow Force out
   assert.ok(charged > 0 && dodged > 0, `${charged} ${dodged}`);
   assert.equal(NOTE_TEXT.charge["Solar Beam"], "It took in sunlight!");
 });
+
+// Conditional power in a spar (abilities.js powerNow) and the games' late moves: Facade twice as
+// strong burned (and its burn doesn't halve it), Avalanche (priority −4) after the other, twice
+// as strong once hit; Knock Off ×1.5 on one holding something, and its item gone.
+test("a spar: Facade burned, Avalanche last and doubled, Knock Off takes its item; seeded", async () => {
+  const { PRIORITY } = await import("../mods/pokemon-herd/moves.js");
+  assert.equal(PRIORITY.Avalanche, -4);
+  assert.equal(PRIORITY.Revenge, -4);
+  assert.equal(PRIORITY["Vital Throw"], -1);
+  const seeded = (s) => () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  const real = Math.random;
+  Math.random = () => { throw new Error("Math.random reached"); };
+  let facade = 0, late = 0, knocked = 0;
+  try {
+    const burned = { st: { status: "brn", stage: {} }, ab: { ab: "", hp: 1, st: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, item: "", locked: null } };
+    for (let s = 1; s <= 20; s++) {
+      const f = sparTurns({ key: "143", moves: ["Facade"], ab: "" }, { key: "213", moves: ["Rock Slide"], ab: "" }, seeded(s), (m) => m, null, { rounds: 1, stay: { a: burned } });
+      const t = f.turns.find((x) => x.move?.name === "Facade");
+      if (t) { assert.equal(t.move.power, 140); facade++; }
+      const a = sparTurns({ key: "461", moves: ["Avalanche"], ab: "" }, { key: "9", moves: ["Surf"], ab: "" }, seeded(s), (m) => m, null, { rounds: 2 }); // Weavile (125) vs Blastoise (78)
+      const r0 = a.turns.slice(0, 2);
+      if (r0.length === 2 && r0[1].move?.name === "Avalanche") {
+        assert.equal(r0[0].by, "b", "Avalanche last");
+        assert.equal(r0[1].move.power, r0[0].move && !r0[0].move.miss && r0[0].dmg > 0 ? 120 : 60);
+        late++;
+      }
+      const k = sparTurns({ key: "461", moves: ["Knock Off"], ab: "" }, { key: "143", moves: ["Body Slam"], ab: "", held: "leftovers" }, seeded(s), (m) => m, null, { rounds: 1 });
+      const kt = k.turns.find((x) => x.move?.name === "Knock Off");
+      if (kt && !kt.move.miss && kt.hp > 0) { assert.equal(kt.move.power, 97.5); assert.ok(kt.knock); assert.equal(k.stay.b.ab.item, ""); knocked++; }
+    }
+    assert.deepEqual(sparTurns({ key: "461", moves: ["Avalanche", "Knock Off"] }, { key: "143", held: "leftovers" }, seeded(9), (m) => m, null, { rounds: 4 }),
+      sparTurns({ key: "461", moves: ["Avalanche", "Knock Off"] }, { key: "143", held: "leftovers" }, seeded(9), (m) => m, null, { rounds: 4 }));
+  } finally { Math.random = real; }
+  assert.ok(facade > 0 && late > 0 && knocked > 0, `${facade} ${late} ${knocked}`);
+  assert.equal(NOTE_TEXT.effect.knock, "Its item was knocked off!");
+});
+
+// False Swipe never knocks one out (a sliver left); Torch Song raises its own Sp. Atk.
+test("a spar: False Swipe leaves a sliver; Torch Song raises its user's Sp. Atk", async () => {
+  const { SIG_SELF } = await import("../mods/pokemon-herd/sig-moves.js");
+  assert.deepEqual(SIG_SELF["Torch Song"], [1, [["spa", 1]]]);
+  assert.deepEqual(SIG_SELF["Aqua Step"], [1, [["spe", 1]]]);
+  const seeded = (s) => () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  let swiped = 0;
+  for (let s = 1; s <= 20; s++) {
+    const r = sparTurns({ key: "212", moves: ["False Swipe"], ab: "" }, { key: "10", moves: ["Tackle"], ab: "" }, seeded(s), (m) => m, null, { rounds: 3, hp: { a: 1, b: 0.05 } });
+    for (const t of r.turns) if (t.move?.name === "False Swipe" && !t.move.miss) { assert.ok(t.hp >= 0.01, "a sliver"); swiped++; }
+    assert.ok(r.hp.b > 0);
+  }
+  assert.ok(swiped > 0);
+});

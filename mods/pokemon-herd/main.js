@@ -79,7 +79,7 @@ import { SIG_SELF, SIG_RECOIL } from "./sig-moves.js";
 import { FORM_ITEM_IDS, REGION_MAPS, KEPT_ITEMS } from "./form-items.js";
 const SELF_STAGES = { ...GEN_SELF, ...SIG_SELF }, RECOIL = { ...GEN_RECOIL, ...SIG_RECOIL };
 import { MOVE_FLAGS } from "./ability-data.js";
-import { locks, contactStatus, rampageAfter, forcedMove, lostTurn, RAMPAGE, chargeTurn, vanished, CHARGE, confuseTurns, confusedTurn, CONFUSE_POWER, sleepTurns, abilityOf, abilityName, abilityText, rollAbil, isHidden, works, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageBy, stageWords, selfHurt, sayName, quickClaw, leftovers, lockOf, slotsOf, megaAbility, megaEvolve, suckerFails, knownImmune, CRASH, IGNORE_STAGES, CHOICE, canStatus, statusSkip, statusEnd, orbStatus, STATUS_SAY, SKIP_SAY, STATUS_NAMES_SHORT } from "./abilities.js";
+import { locks, contactStatus, rampageAfter, forcedMove, lostTurn, RAMPAGE, chargeTurn, vanished, CHARGE, powerNow, afterLanded, SPARES, LANDED_SAY, confuseTurns, confusedTurn, CONFUSE_POWER, sleepTurns, abilityOf, abilityName, abilityText, rollAbil, isHidden, works, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageBy, stageWords, selfHurt, sayName, quickClaw, leftovers, lockOf, slotsOf, megaAbility, megaEvolve, suckerFails, knownImmune, CRASH, IGNORE_STAGES, CHOICE, canStatus, statusSkip, statusEnd, orbStatus, STATUS_SAY, SKIP_SAY, STATUS_NAMES_SHORT } from "./abilities.js";
 import { RAID_REST, RAID_WORK, MAX_EGGS, EGG_MS, eggsOn, outbreakOfDay, outbreakAt, outbreakPick, outbreakPace, newRaid, loadRaid, raidPhase, laysEgg, raidHit, cooldownLeft, raidReward, bossPick, BOSS_SIZE, COUNTER_MS, BOSS_PUSH } from "./events.js";
 import { restSpot, roomAt, campSeats } from "./rest.js";
 import { typeOf, TYPE_ICON, TYPES, TYPE_COLOR, typeText, typeLabel } from "./types.js";
@@ -1118,6 +1118,16 @@ const abilLine = (pick, slot) => { const ab = abilityOf(pick, slot); return ab ?
 // and how well it suits this one (its own type ×1.5, its stronger side). Lines.
 const STAT_NAME = { atk: "Attack", def: "Defense", spa: "Sp. Atk", spd: "Sp. Def", spe: "Speed" };
 const AILMENT = { par: "paralyse", brn: "burn", psn: "poison", frz: "freeze", flinch: "make it flinch", cnf: "confuse", slp: "put it to sleep" };
+// Its power as the battle stands (abilities.js powerNow, afterLanded, SPARES; moves.js WEATHER_BALL), in a line.
+const CONDITION_SAY = {
+  Facade: "Twice as strong with a status of its own; a burn doesn't halve it", Hex: "Twice as strong on one with a status", "Infernal Parade": "Twice as strong on one with a status",
+  Venoshock: "Twice as strong on one poisoned", "Barb Barrage": "Twice as strong on one poisoned", "Wake-Up Slap": "Twice as strong on one asleep, and wakes it",
+  "Smelling Salts": "Twice as strong on one paralysed, and cures it", Brine: "Twice as strong on one at half its health or less", Acrobatics: "Twice as strong holding nothing",
+  "Knock Off": "×1.5 on one holding an item, and knocks it off", "Bolt Beak": "Twice as strong moving first", "Fishious Rend": "Twice as strong moving first",
+  Payback: "Twice as strong moving after the target", Avalanche: "Twice as strong if the target hit it first", Revenge: "Twice as strong if the target hit it first",
+  Assurance: "Twice as strong on one already hurt this turn", "Dragon Energy": "Weaker as its own health falls (150 × its share left)", "Crush Grip": "Weaker as the target's health falls (120 × its share left)",
+  "False Swipe": "Never knocks it out: leaves a sliver", "Weather Ball": "In rain Water, in sun Fire, in snow Ice: power 100",
+};
 function moveFacts(m, key) {
   const out = [];
   const pct = (x) => `${Math.round(x * 100)}%`;
@@ -1127,7 +1137,7 @@ function moveFacts(m, key) {
     return out;
   }
   const acc = 1 - missOf(m.name), pr = PRIORITY[m.name] ?? 0;
-  out.push(`${m.physical ? "Physical" : "Special"} · power ${powerOf(m.name)}${MULTI_POWER[m.name] ? " (all its hits)" : ""} · accuracy ${acc >= 1 ? "never misses" : pct(acc)}${pr ? ` · priority +${pr} (moves first)` : ""}`);
+  out.push(`${m.physical ? "Physical" : "Special"} · power ${powerOf(m.name)}${MULTI_POWER[m.name] ? " (all its hits)" : ""} · accuracy ${acc >= 1 ? "never misses" : pct(acc)}${pr > 0 ? ` · priority +${pr} (moves first)` : pr < 0 ? ` · priority ${pr} (moves last)` : ""}`);
   const fl = MOVE_FLAGS[m.name] ?? "";
   const tags = [fl.includes("c") && "contact", fl.includes("p") && "punch", fl.includes("b") && "bite", fl.includes("s") && "sound", fl.includes("u") && "pulse"].filter(Boolean);
   if (tags.length) out.push(`Makes ${tags.join(", ")} (abilities like Tough Claws, Iron Fist go by it)`);
@@ -1144,6 +1154,8 @@ function moveFacts(m, key) {
   if (EXCLUSIVE[m.name]?.fickle) out.push("1 in 3: twice as strong");
   if (EXCLUSIVE[m.name]?.sun) out.push("Stronger in the sun");
   if (m.name === "Chloroblast") out.push("Costs half its health");
+  const cond = CONDITION_SAY[m.name];
+  if (cond) out.push(cond);
   if (m.name === "Plasma Fists") out.push("Once it lands: Normal moves after it this turn are Electric");
   if (EXCLUSIVE[m.name]?.judgment) out.push("Its type: whichever does most to the target");
   if (EXCLUSIVE[m.name]?.flying) out.push("Hits Flying types too (no Ground immunity), for neutral damage");
@@ -4473,8 +4485,12 @@ export default class PokemonHerd extends View {
         // Each move's average damage, a share of the other's health (as hitWild and hitBack reckon it).
         // STAB as it'll be: Protean's before its first move on any (it becomes it), then its new type's.
         const stabOn = (side, ty, t) => (side.typeAs ? t === side.typeAs : ty.includes(t) || PROTEAN.includes(side.ab));
-        const dmgOnWild = (m) => damage(ownKey, wildKey, avg, { ...(sw.typeAs ? { tt: [sw.typeAs] } : {}), mul: stabOn(so, ownTy, m.type) ? 1.5 : 1, type: m.type, ...moveHow({ ...m, power: powerOf(m.name) }), alphaAttacker: !!pk.alpha, alphaTarget: !!v.pick.alpha, ctx: { na: pk.nature, ea: effortOf(pk), ...(v.trainer ? { nb: v.pick.nature, eb: v.trainer.effort ?? TEAM_EFFORT } : {}) } }).dmg;
-        const dmgOnOwn = (m) => damage(wildKey, ownKey, avg, { ...(so.typeAs ? { tt: [so.typeAs] } : {}), mul: (stabOn(sw, wildTy, m.type) ? 1.5 : 1) * OWN_TAKE, type: m.type, ...moveHow({ ...m, power: powerOf(m.name) }), alphaAttacker: !!v.pick.alpha, alphaTarget: !!pk.alpha, ctx: { nb: pk.nature, ...(v.trainer ? { na: v.pick.nature, ea: v.trainer.effort ?? TEAM_EFFORT } : {}) } }).dmg;
+        const dmgOnWild = (m) => damage(ownKey, wildKey, avg, { ...(sw.typeAs ? { tt: [sw.typeAs] } : {}), mul: stabOn(so, ownTy, m.type) ? 1.5 : 1, type: m.type, ...moveHow({ ...m, power: m.power ?? powerOf(m.name) }), alphaAttacker: !!pk.alpha, alphaTarget: !!v.pick.alpha, ctx: { na: pk.nature, ea: effortOf(pk), ...(v.trainer ? { nb: v.pick.nature, eb: v.trainer.effort ?? TEAM_EFFORT } : {}) } }).dmg;
+        const dmgOnOwn = (m) => damage(wildKey, ownKey, avg, { ...(so.typeAs ? { tt: [so.typeAs] } : {}), mul: (stabOn(sw, wildTy, m.type) ? 1.5 : 1) * OWN_TAKE, type: m.type, ...moveHow({ ...m, power: m.power ?? powerOf(m.name) }), alphaAttacker: !!v.pick.alpha, alphaTarget: !!pk.alpha, ctx: { nb: pk.nature, ...(v.trainer ? { na: v.pick.nature, ea: v.trainer.effort ?? TEAM_EFFORT } : {}) } }).dmg;
+        // Its moves' power as it can tell now (abilities.js powerNow: Facade burned, Brine on one low;
+        // moving first or after by Speed and priority, Avalanche hit first).
+        const guessOwn = (m) => { const pr = PRIORITY[m.name] ?? 0, later = pr < 0 || (pr === 0 && spWild > spOwn); return { ...m, power: powerNow({ name: m.name, power: powerOf(m.name) }, { selfStatus: so.status ?? null, targetStatus: sw.status ?? null, selfHp: so.hp ?? 1, targetHp: hp, selfItem: so.item, targetItem: sw.item, first: !later, hurt: later }) }; };
+        const guessWild = (m) => { const pr = PRIORITY[m.name] ?? 0, later = pr < 0 || (pr === 0 && spOwn > spWild); return { ...m, power: powerNow({ name: m.name, power: powerOf(m.name) }, { selfStatus: sw.status ?? null, targetStatus: so.status ?? null, selfHp: hp, targetHp: so.hp ?? 1, selfItem: sw.item, targetItem: so.item, first: !later, hurt: later }) }; };
         // Both sides pick as the games' trainers (moves.js pickMove `ai`), yours on a wild one to
         // weaken it, not knock it out (`catching`: its quick move first when slower and in danger);
         // a wild one any of its moves (the games' wild ones have no AI).
@@ -4484,11 +4500,11 @@ export default class PokemonHerd extends View {
         // Setup moves (Swords Dance): each one's stages, health, its first turn facing this one.
         // (Held to a move, abilities.js forcedMove: Outrage's rampage, that one.)
         let om = moveAt(ownKey, wildKey, sw, { ...(sw.typeAs ? { targetTypes: [sw.typeAs] } : {}), targetSize: v.pick.size, moves: drop.move && !forcedMove(so) ? [drop.move] : chosenFor(pk, ownKey), weather, lock: lockOf(so), force: forcedMove(so), last: so.last, immune: (m) => knownImmune(sw, m, slotsOf(v.pick.dex, v.pick.form)), // (Choose moves: the one you picked)
-          ai: true, dmgOf: dmgOnWild, targetHp: hp, slower: spWild > spOwn, threatened: wildSet.some((m) => !m.status && dmgOnOwn(m) >= ownHpNow),
+          ai: true, dmgOf: (m) => dmgOnWild(guessOwn(m)), targetHp: hp, slower: spWild > spOwn, threatened: wildSet.some((m) => !m.status && dmgOnOwn(m) >= ownHpNow),
           stages: so.st, selfHp: ownHpNow, first: !so.turns, targetStatus: sw.status, targetConfused: sw.confused ?? 0, foeBest: Math.max(0, ...wildSet.filter((m) => !m.status).map(dmgOnOwn)),
           ...(v.trainer ? {} : { catching: true, koAt: (hp > RED ? OVERKILL_GREEN : OVERKILL) * hp }) });
         let wm = moveAt(wildKey, ownKey, so, { ...(so.typeAs ? { targetTypes: [so.typeAs] } : {}), targetSize: pk.size, weather, lock: lockOf(sw), force: forcedMove(sw), last: sw.last, moves: v.pick.moves, immune: (m) => knownImmune(so, m, slotsOf(pk.dex, pk.form)),
-          ...(v.trainer ? { ai: true, dmgOf: dmgOnOwn, targetHp: ownHpNow, slower: spOwn > spWild, threatened: ownSet.some((m) => !m.status && dmgOnWild(m) >= hp), stages: sw.st, selfHp: hp, first: !sw.turns, targetStatus: so.status, targetConfused: so.confused ?? 0, foeBest: Math.max(0, ...ownSet.filter((m) => !m.status).map(dmgOnWild)) } : { random: true }) });
+          ...(v.trainer ? { ai: true, dmgOf: (m) => dmgOnOwn(guessWild(m)), targetHp: ownHpNow, slower: spOwn > spWild, threatened: ownSet.some((m) => !m.status && dmgOnWild(m) >= hp), stages: sw.st, selfHp: hp, first: !sw.turns, targetStatus: so.status, targetConfused: so.confused ?? 0, foeBest: Math.max(0, ...ownSet.filter((m) => !m.status).map(dmgOnWild)) } : { random: true }) });
         // Switched in, as the games': the trainer chose its move against the one that was in (it
         // couldn't know), and it lands on this one: a Ground move on one that flies, a super-effective
         // one on one that resists it. (Its pick and its use, the newcomer's: power, type, ability.)
@@ -4604,6 +4620,9 @@ export default class PokemonHerd extends View {
           if (om.status) { setUp(om, so, "own"); return; }
           if (suckerFails(om, potion ? null : wm, wildFirst)) { omHit = { ...om, miss: true }; hit = { ...hit, text: "But it failed!" }; return; }
           if (ionDeluge && om.type === "normal") om = { ...om, type: "electric" }; // (its Plasma Fists before: a Normal move Electric)
+          // Its power as the battle stands (abilities.js powerNow: Hex, Facade burned, Avalanche hit first…).
+          const pw1 = powerNow(om, { selfStatus: so.status ?? null, targetStatus: sw.status ?? null, selfHp: so.hp, targetHp: sw.hp, selfItem: so.item, targetItem: sw.item, first: !wildFirst, hurt: wildFirst && !!back && !back.setup && back.dmg > 0, targetHurt: sw.hp < hpStart.wild });
+          if (pw1 !== om.power) om = { ...om, power: pw1 };
           const r1 = onHit(so, sw, om, { weather, missRate: om.missRate ?? missOf(om.name) });
           omHit = { ...om, miss: r1.miss, crit: r1.crit };
           if (om.name === "Plasma Fists" && !r1.miss) ionDeluge = true; // (as the games' Ion Deluge: the Normal moves after it this turn, Electric)
@@ -4611,12 +4630,16 @@ export default class PokemonHerd extends View {
           hit = hitWild({ ...wild, hp: sw.hp }, ownKey, Math.random, !!pk.alpha, bonus, !!pk.shadow, r1.mul, r1.type, omHit, { na: pk.nature, ea: effortOf(pk) * (om.physical ? P.physical : P.special), ...(v.trainer ? { nb: v.pick.nature, eb: v.trainer.effort ?? TEAM_EFFORT } : {}), ...ttOf(so, sw, wildKey, r1.type) });
           const held1 = hit.fainted && sturdyHolds(sw, sw.hp); // (Sturdy, Focus Sash)
           if (held1) { hit = { ...hit, hp: 0.01, fainted: false }; words.hit.push(`w:${held1}`); }
+          if (hit.fainted && SPARES.has(om.name)) hit = { ...hit, hp: 0.01, fainted: false }; // (False Swipe: never a knock-out)
           if (r1.heal) hit = { ...hit, hp: Math.min(1, sw.hp + r1.heal) };
           proSaid.own = r1.said.att.filter((x) => PRO_KEY.test(x)).map(sayName)[0] ?? ""; // (Protean: before its move, not with its blow)
           words.hit.push(...O(r1.said.att.filter((x) => !PRO_KEY.test(x))), ...W(r1.said.def));
           const a1 = afterHit(so, sw, om, { ...r1, fainted: hit.fainted }, r1.type);
           words.hit.push(...O(a1.att), ...W(a1.def));
           moveStages(om, r1, hit, a1, sw, "hit");
+          // Knock Off: its item gone; Wake-Up Slap wakes it; Smelling Salts cures it (abilities.js afterLanded).
+          const al1 = !r1.miss && r1.mul > 0 && hit.eff > 0 && !hit.fainted ? afterLanded(om, sw, sw) : null;
+          if (al1) stageSaid.hit.push(LANDED_SAY[al1]);
           const dealt1 = Math.max(0, sw.hp - hit.hp);
           sw.hp = hit.hp;
           if (r1.miss) hit.text = `${fullName(pk.dex, pk.form)}'s attack missed!`;
@@ -4658,11 +4681,14 @@ export default class PokemonHerd extends View {
           if (suckerFails(wm, switched ? null : om, !wildFirst)) { wmFailed = true; back = { hp: so.hp, dmg: 0, strong: false, eff: 1, text: "But it failed!", fainted: false }; return; }
           const ownBefore = so.hp;
           if (ionDeluge && wm.type === "normal") wm = { ...wm, type: "electric" }; // (yours used Plasma Fists first)
+          const pw2 = powerNow(wm, { selfStatus: sw.status ?? null, targetStatus: so.status ?? null, selfHp: sw.hp, targetHp: ownBefore, selfItem: sw.item, targetItem: so.item, first: wildFirst, hurt: !wildFirst && hit.dmg > 0, targetHurt: ownBefore < hpStart.own });
+          if (pw2 !== wm.power) wm = { ...wm, power: pw2 };
           const r2 = onHit(sw, so, wm, { weather, missRate: wm.missRate ?? missOf(wm.name) });
           if (wm.name === "Plasma Fists" && !r2.miss) ionDeluge = true;
           back = hitBack({ dex: ownKey, hp: ownBefore, alpha: !!pk.alpha, shadow: !!pk.shadow, hearts: pk.hearts ?? 0, mega: bonus }, wild, Math.random, r2.mul * (v.pick.grumpy ? GRUMPY_HIT : 1) * P.take, r2.type, { ...wm, miss: r2.miss, crit: r2.crit }, { nb: pk.nature, ...(v.trainer ? { na: v.pick.nature, ea: v.trainer.effort ?? TEAM_EFFORT } : {}), ...ttOf(sw, so, ownKey, r2.type) });
           const held2 = back.fainted && sturdyHolds(so, ownBefore);
           if (held2) { back = { ...back, hp: 0.01, fainted: false }; words.back.push(`o:${held2}`); }
+          if (back.fainted && SPARES.has(wm.name)) back = { ...back, hp: 0.01, fainted: false };
           if (r2.heal) back = { ...back, hp: Math.min(1, ownBefore + r2.heal) };
           if (r2.miss) back.text = "It missed!";
           proSaid.wild = r2.said.att.filter((x) => PRO_KEY.test(x)).map(sayName)[0] ?? "";
@@ -4670,6 +4696,8 @@ export default class PokemonHerd extends View {
           const a2 = afterHit(sw, so, wm, { ...r2, fainted: back.fainted }, r2.type);
           words.back.push(...W(a2.att), ...O(a2.def));
           moveStages(wm, r2, back, a2, so, "back");
+          const al2 = !r2.miss && r2.mul > 0 && back.eff > 0 && !back.fainted ? afterLanded(wm, so, so) : null;
+          if (al2) stageSaid.back.push(LANDED_SAY[al2]);
           const dealt2 = Math.max(0, ownBefore - back.hp);
           if (RECHARGE.includes(wm.name) && !wm.risen && !r2.miss) sw.recharge = true;
           so.hp = back.hp;
@@ -4686,6 +4714,7 @@ export default class PokemonHerd extends View {
         let ionDeluge = false; // (Plasma Fists landed this exchange)
         let ownRecoil = null, wildRecoil = null; // (its recoil: yours, its; { hp, fainted } after it)
         const costSaid = { own: [], wild: [] }; // (Recoil!, Life Orb, Rocky Helmet, Shell Bell: over the one it touched)
+        const hpStart = { own: so.hp, wild: sw.hp }; // (hurt already this exchange: Assurance)
         if (wildFirst) { theirs(); if (!switched && !back?.fainted && !wildRecoil?.fainted) mine(); }
         else { if (!switched) mine(); if (!hit.fainted && !ownRecoil?.fainted) theirs(); }
         if ((sw.status ?? null) !== st0.wild) given.wild = sw.status;
