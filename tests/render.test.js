@@ -2616,3 +2616,23 @@ test("a wild one asleep with 0 turns left lies still; the next ball wakes it", (
   assert.equal(v.pick.status, null, "the ball was its turn: it woke");
   assert.ok(!v.halt, "and walks on");
 });
+
+// A Choice item locks yours in the first move it uses, a status move too (as the games and spars):
+// Breloom with a Choice Scarf and Spore first is held to Spore, not to the False Swipe after it.
+test("a wild fight: a Choice Scarf locks yours in Spore when Spore is its first move", () => {
+  seed();
+  setPanes({ ...H.store.get(ids.MOD).panes, p1: { dex: 286, jobs: 1, mega: "off", moves: ["Spore", "False Swipe", "Seed Bomb", "Close Combat"], held: "choice-scarf", abil: 1 } });
+  const st = view({ rows: 1, scale: 0.75 });
+  st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+  const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+  const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+  st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+  st.tick(cx);
+  const now = Date.now();
+  st.visitor = { id: "wcs", pick: { dex: 164, hp: 0.8, abil: 1 }, dir: "l", row: 0, from: 800, to: -40, start: now - 2000, dur: 60000, x: 800, purse: 0, gift: "none", giftAt: now - 9000 };
+  Object.assign(st.mons.t1, { x: 760, moving: false, react: null, restUntil: 0, battleUntil: 0, sparNotes: [] });
+  st.dropAt = { addr: "t1", dizzy: false };
+  st.tick(cx);
+  assert.equal(st.visitor.fight?.ownMove?.name, "Spore");
+  assert.equal(st.visitor.abil?.o?.locked, "Spore", "locked in Spore");
+});
