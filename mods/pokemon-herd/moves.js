@@ -220,6 +220,9 @@ export const risenDash = (name) => (MOVE_FLAGS[name] ?? "").includes("c");
 // +2 on one faster (or a wild one to be caught: easier, paralysed), Toxic +1 on one well, −2 when
 // it's low itself. `how.targetStatus`: the other's status now.
 function inflictScore(m, how, target, rnd, canKO) {
+  // Catching one asleep that wakes on its next turn (`how.targetSleep` 0) and moves before yours
+  // (`how.slower`): awake by then, so it's as if it had no status (the sleep move again).
+  if (how.catching && how.targetStatus === "slp" && (how.targetSleep ?? 1) <= 0 && how.slower) how = { ...how, targetStatus: null };
   // (Catching, one it could knock out is no reason to skip it: knocking it out is what not to do.)
   if ((canKO && !how.catching) || !canStatus({ status: how.targetStatus ?? null, ab: "", confused: how.targetConfused ?? 0 }, m.inflict, typesOf(target), m.name) || how.immune?.(m)) return 80;
   if (how.catching && m.inflict !== "par" && m.inflict !== "slp") return 80;
@@ -319,7 +322,7 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
       keep[i] = ko || quick || SPARES.has(m.name); // (one to finish it, or a quick one: kept as it is, not turned signature; False Swipe never rises: it's for leaving it standing)
       let sc = 100;
       if (e === 0) return sc - 10;
-      if (how.catching) { keep[i] = quick || SPARES.has(m.name); if (over(m)) sc -= 10; }
+      if (how.catching) { keep[i] = true; if (over(m)) sc -= 10; } // (catching, none rises: a top move could knock it out)
       else if (ko) sc += quick ? 6 : 4;
       if (dmg[i] < best) sc -= 1;
       if (e >= 4) { if (rnd() < 0.3125) sc += 2; } else if (e > 1 && rnd() < 0.61) sc += 1;

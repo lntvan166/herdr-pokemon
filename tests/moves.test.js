@@ -431,3 +431,22 @@ test("catching: Spore first even when another move could finish it", () => {
   }
   assert.equal(n, 300);
 });
+
+// Catching: no move rises to its type's top move (Seed Bomb to Frenzy Plant could knock it out).
+test("catching: nothing rises (a risen move could knock it out)", () => {
+  for (let i = 0; i < 600; i++) {
+    const m = pickMove("286", "164", Math.random, { moves: ["Seed Bomb", "Close Combat"], ai: true, dmgOf: () => 0.2, targetHp: 0.6, stages: {}, selfHp: 1, first: false, catching: true, koAt: 1.2, targetStatus: "par" });
+    assert.ok(!m.risen, `${m.name} rose`);
+  }
+});
+
+// Catching one asleep that wakes on its next turn and moves before yours (`slower`: you're slower):
+// it'll be awake when yours moves, so the sleep move again.
+test("catching: one about to wake before yours moves gets Spore again", () => {
+  const moves = ["Spore", "False Swipe", "Seed Bomb", "Close Combat"];
+  const ai = (more) => ({ moves, ai: true, dmgOf: (x) => (x.name === "Close Combat" ? 0.9 : 0.1), targetHp: 0.3, stages: {}, selfHp: 1, first: false, catching: true, koAt: 0.6, targetStatus: "slp", ...more });
+  const count = (more) => { let n = 0; for (let i = 0; i < 200; i++) if (pickMove("286", "164", Math.random, ai(more)).name === "Spore") n++; return n; };
+  assert.equal(count({ targetSleep: 0, slower: true }), 200, "wakes first: Spore");
+  assert.equal(count({ targetSleep: 0, slower: false }), 0, "yours first: still asleep then, no Spore");
+  assert.equal(count({ targetSleep: 2, slower: true }), 0, "asleep yet: no Spore");
+});
