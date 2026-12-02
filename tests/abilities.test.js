@@ -564,3 +564,23 @@ test("powerNow: conditional power from the battle's state", async () => {
   assert.equal(P("Crush Grip", 120, { targetHp: 0.25 }), 30);
   assert.equal(P("Flamethrower", 90, { selfStatus: "brn", targetHp: 0.1 }), 90);
 });
+
+// Out of reach (Shadow Force charging: move.vanished): Compound Eyes can't find it; No Guard can.
+test("a vanished target: Compound Eyes still misses, No Guard hits", async () => {
+  const { powerNow, afterLanded, heldItem } = await import("../mods/pokemon-herd/abilities.js");
+  const move = { type: "normal", name: "Tackle", physical: true, miss: true, mul: 0, eff: 1, vanished: true };
+  const ce = onHit({ ab: "compound-eyes", st: {} }, { ab: "", st: {} }, move, { missRate: 0.3 }, () => 0);
+  assert.equal(ce.miss, true);
+  const ng = onHit({ ab: "no-guard", st: {} }, { ab: "", st: {} }, move, { missRate: 0.3 }, () => 0);
+  assert.equal(ng.miss, false);
+  // (Not vanished: Compound Eyes turns some misses to hits.)
+  assert.equal(onHit({ ab: "compound-eyes", st: {} }, { ab: "", st: {} }, { ...move, vanished: false }, { missRate: 0.3 }, () => 0).miss, false);
+  // A used-up item (Focus Sash, Weakness Policy, Air Balloon: used) is held no more.
+  const sash = { item: "focus-sash", used: true };
+  assert.equal(heldItem(sash), "");
+  assert.equal(heldItem({ item: "leftovers" }), "leftovers");
+  assert.equal(powerNow({ name: "Knock Off", power: 65 }, { targetItem: heldItem(sash) }), 65);
+  assert.equal(powerNow({ name: "Acrobatics", power: 55 }, { selfItem: heldItem(sash) }), 110);
+  assert.equal(afterLanded({ name: "Knock Off" }, sash, {}), null);
+  assert.equal(sash.item, "focus-sash");
+});

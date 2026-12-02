@@ -12,7 +12,7 @@ import { effectOn, effectOnTypes, typesOf, gameDamage, isPhysicalKey, statsFull 
 import { sizeMiss } from "./weather.js";
 import { MOVE_FLAGS } from "./ability-data.js";
 import { SETUP, SETUP_NAMES, SETUP_LEARNS, STATUS_MOVES, STATUS_NAMES, STATUS_LEARNS, RECHARGE } from "./move-stages.js";
-import { canStatus, charges } from "./abilities.js";
+import { canStatus, charges, SPARES } from "./abilities.js";
 import { SIG_MOVES, SIG_DRAIN } from "./sig-moves.js";
 
 export const MOVES = {
@@ -308,13 +308,13 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
     const over = (m) => !!how.catching && how.dmgOf(m) >= (how.koAt ?? Infinity);
     const best = Math.max(...dmg.filter((d, i) => !over(set[i])), 0); // (catching: the strongest that leaves it standing)
     const keep = [];
-    const canKO = set.some((m) => !m.status && effOf(m) > 0 && how.dmgOf(m) >= (how.targetHp ?? 1)); // (then no setting up: expansion's)
+    const canKO = set.some((m) => !m.status && !SPARES.has(m.name) && effOf(m) > 0 && how.dmgOf(m) >= (how.targetHp ?? 1)); // (then no setting up: expansion's)
     const score = set.map((m, i) => {
       if (m.status) { keep[i] = true; return m.inflict ? inflictScore(m, how, target, rnd, canKO) : setupScore(m, how, set, rnd, canKO); }
       // Its target's ability making nothing of it (Levitate on a Ground move, Water Absorb…:
       // `how.immune`): as the games' AI (pokeemerald's AI_CheckBadMove), −10 like a type immunity.
       const e = how.immune?.({ ...m, eff: effOf(m) }) ? 0 : effOf(m), quick = (PRIORITY[m.name] ?? 0) > 0;
-      const ko = e > 0 && !charges(m.name, how.weather) && how.dmgOf(m) * (quick && how.slower ? BEST_ROLL : 1) >= (how.targetHp ?? 1); // (a two-turn move: no knock-out this turn)
+      const ko = e > 0 && !charges(m.name, how.weather) && !SPARES.has(m.name) && how.dmgOf(m) * (quick && how.slower ? BEST_ROLL : 1) >= (how.targetHp ?? 1); // (a two-turn move: no knock-out this turn; False Swipe never one)
       keep[i] = ko || quick; // (one to finish it, or a quick one: kept as it is, not turned signature)
       let sc = 100;
       if (e === 0) return sc - 10;

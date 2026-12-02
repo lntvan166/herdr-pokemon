@@ -9,7 +9,7 @@ import { SIG_SIDE } from "./sig-moves.js";
 import { damage, moveHow, DAMAGE_SCALE, speedOf, typesOf as typesOfKey, hpRatio, gameDamage } from "./trainer.js";
 import { RECHARGE, CONFUSE } from "./move-stages.js";
 import { pickMove, PRIORITY, DRAIN, missOf, powerOf, movesetOf } from "./moves.js";
-import { locks, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageWords, selfHurt, quickClaw, leftovers, lockOf, BATTLE_ITEMS, stageBy, megaEvolve, suckerFails, knownImmune, slotsOf, CHOICE, canStatus, sleepTurns, statusSkip, confuseTurns, confusedTurn, CONFUSE_POWER, rampageAfter, forcedMove, lostTurn, chargeTurn, vanished, CHARGE, powerNow, afterLanded, SPARES, LANDED_SAY } from "./abilities.js";
+import { locks, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageWords, selfHurt, quickClaw, leftovers, lockOf, BATTLE_ITEMS, stageBy, megaEvolve, suckerFails, knownImmune, slotsOf, CHOICE, canStatus, sleepTurns, statusSkip, confuseTurns, confusedTurn, CONFUSE_POWER, rampageAfter, forcedMove, lostTurn, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY } from "./abilities.js";
 
 export const SPAR_TURNS = 3; // rounds, each one move apiece, at most
 export const SPAR_HIT = 1 / DAMAGE_SCALE; // the games' own numbers
@@ -103,7 +103,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = n
     // Its moves' power as it can tell now (abilities.js powerNow: Facade burned, Brine on one low; moving
     // first or after by Speed and priority, Avalanche and the like hit first).
     const guess = (to, m) => { const me = by(to), pr = PRIORITY[m.name] ?? 0, later = pr < 0 || (pr === 0 && speed(to) > speed(me));
-      return powerNow({ name: m.name, power: powerOf(m.name) }, { selfStatus: st[me].status ?? null, targetStatus: st[to].status ?? null, selfHp: hp[me], targetHp: hp[to], selfItem: ab[me].item, targetItem: ab[to].item, first: !later, hurt: later, targetHurt: false }); };
+      return powerNow({ name: m.name, power: powerOf(m.name) }, { selfStatus: st[me].status ?? null, targetStatus: st[to].status ?? null, selfHp: hp[me], targetHp: hp[to], selfItem: heldItem(ab[me]), targetItem: heldItem(ab[to]), first: !later, hurt: later, targetHurt: false }); };
     const how = (X, Y, to) => ({ targetSize: Y.size, moves: X.moves, weather, lock: lockOf(ab[by(to)]), last: ab[by(to)].last, targetConfused: ab[to].confused ?? 0, immune: (m) => knownImmune(ab[to], m, slotsOf(parseInt(side[to].key, 10))), ai: true, stages: ab[by(to)].st, selfHp: hp[by(to)], first: round === 0, targetStatus: st[to].status ?? null, dmgOf: (m) => dmgOf(X, Y)({ ...m, power: guess(to, m) }), targetHp: hp[to], slower: speed(to) > speed(by(to)),
       threatened: movesetOf(Y.key, Y.moves).some((m) => !m.status && dmgOf(Y, X)(m) >= hp[by(to)]), foeBest: Math.max(0, ...movesetOf(Y.key, Y.moves).filter((m) => !m.status).map(dmgOf(Y, X))) });
     // Resting after Giga Impact (RECHARGE): no move. Held to one (a rampage: abilities.js forcedMove): that one.
@@ -128,10 +128,12 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = n
       // Resting after Giga Impact, Blast Burn (RECHARGE): this turn lost.
       if (ab[by].recharge) { ab[by].recharge = false; turns.push({ by, skip: "recharge" }); continue; }
       // Asleep (abilities.js statusSkip): its turns counted down, no roll; it wakes and moves.
+      // (As the wild fights, main.js: sleep, a freeze, paralysis, then a flinch, then its confusion.)
       let woke = false;
       if (me.status === "slp") { if (statusSkip(me, rnd) === "slp") { turns.push({ by, skip: "slp" }); continue; } woke = true; }
-      if (by !== first && flinched) { turns.push({ by, skip: "flinch", ...(woke ? { woke } : {}) }); continue; }
       if (me.status === "frz") { if (rnd() < 0.2) me.status = null; else { turns.push({ by, skip: "frz" }); continue; } }
+      if (me.status === "par" && rnd() < 0.25) { turns.push({ by, skip: "par" }); continue; }
+      if (by !== first && flinched) { turns.push({ by, skip: "flinch", ...(woke ? { woke } : {}) }); continue; }
       // Confused (abilities.js confusedTurn): 1 in 3 it hits itself instead (a typeless 40, physical,
       // its Attack on its own Defense); its last turn, it snaps out and moves.
       const cf = confusedTurn(ab[by], rnd);
@@ -141,7 +143,6 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = n
         turns.push({ by, skip: "cnf", hp: hp[by], ...(woke ? { woke } : {}) });
         continue;
       }
-      if (me.status === "par" && rnd() < 0.25) { turns.push({ by, skip: "par" }); continue; }
       Object.assign(ab[by], kept0); // (it moves: still held)
       const snap = cf === "end"; // (said before its move, as a woken one's)
       const pre = { ...(woke ? { woke } : {}), ...(snap ? { snap } : {}) };
@@ -150,7 +151,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = n
       // A two-turn move (Solar Beam: abilities.js chargeTurn): this turn charging, its words; the hit next.
       if (!moves[by].status && chargeTurn(ab[by], moves[by], weather)) { turns.push({ by, skip: "charge", charge: moves[by].name, ...pre }); continue; }
       // The other out of reach (Shadow Force charging): its move misses.
-      if (vanished(ab[to])) moves[by] = { ...moves[by], miss: true, mul: 0 };
+      if (vanished(ab[to])) moves[by] = { ...moves[by], miss: true, mul: 0, vanished: true }; // (No Guard alone still hits it)
       // A status move (Spore, Thunder Wave, Confuse Ray): no blow; the other given its status (or
       // missed, or spared: a Grass type and a powder, Insomnia, Own Tempo…), said over it.
       if (moves[by].status && moves[by].inflict) {
@@ -179,7 +180,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = n
       if (suckerFails(moves[by], moves[to], by !== first)) { turns.push({ by, move: { ...moves[by], miss: true, eff: 1 }, dmg: 0, hp: hp[to], ...pre }); continue; }
       // Its power as the battle stands (abilities.js powerNow: Hex on one with a status, Facade burned,
       // Avalanche hit first, Bolt Beak moving first…).
-      const pw = powerNow(moves[by], { selfStatus: me.status ?? null, targetStatus: st[to].status ?? null, selfHp: hp[by], targetHp: hp[to], selfItem: ab[by].item, targetItem: ab[to].item,
+      const pw = powerNow(moves[by], { selfStatus: me.status ?? null, targetStatus: st[to].status ?? null, selfHp: hp[by], targetHp: hp[to], selfItem: heldItem(ab[by]), targetItem: heldItem(ab[to]),
         first: by === first, hurt: hurtBy[by], targetHurt: hp[to] < hp0[to] });
       const move0 = pw !== moves[by].power ? { ...moves[by], power: pw } : moves[by];
       // Their abilities on this hit (abilities.js onHit): its type, a miss or not, ×, or nothing.

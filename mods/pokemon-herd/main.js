@@ -79,7 +79,7 @@ import { SIG_SELF, SIG_RECOIL } from "./sig-moves.js";
 import { FORM_ITEM_IDS, REGION_MAPS, KEPT_ITEMS } from "./form-items.js";
 const SELF_STAGES = { ...GEN_SELF, ...SIG_SELF }, RECOIL = { ...GEN_RECOIL, ...SIG_RECOIL };
 import { MOVE_FLAGS } from "./ability-data.js";
-import { locks, contactStatus, rampageAfter, forcedMove, lostTurn, RAMPAGE, chargeTurn, vanished, CHARGE, powerNow, afterLanded, SPARES, LANDED_SAY, confuseTurns, confusedTurn, CONFUSE_POWER, sleepTurns, abilityOf, abilityName, abilityText, rollAbil, isHidden, works, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageBy, stageWords, selfHurt, sayName, quickClaw, leftovers, lockOf, slotsOf, megaAbility, megaEvolve, suckerFails, knownImmune, CRASH, IGNORE_STAGES, CHOICE, canStatus, statusSkip, statusEnd, orbStatus, STATUS_SAY, SKIP_SAY, STATUS_NAMES_SHORT } from "./abilities.js";
+import { locks, contactStatus, rampageAfter, forcedMove, lostTurn, RAMPAGE, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY, confuseTurns, confusedTurn, CONFUSE_POWER, sleepTurns, abilityOf, abilityName, abilityText, rollAbil, isHidden, works, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageBy, stageWords, selfHurt, sayName, quickClaw, leftovers, lockOf, slotsOf, megaAbility, megaEvolve, suckerFails, knownImmune, CRASH, IGNORE_STAGES, CHOICE, canStatus, statusSkip, statusEnd, orbStatus, STATUS_SAY, SKIP_SAY, STATUS_NAMES_SHORT } from "./abilities.js";
 import { RAID_REST, RAID_WORK, MAX_EGGS, EGG_MS, eggsOn, outbreakOfDay, outbreakAt, outbreakPick, outbreakPace, newRaid, loadRaid, raidPhase, laysEgg, raidHit, cooldownLeft, raidReward, bossPick, BOSS_SIZE, COUNTER_MS, BOSS_PUSH } from "./events.js";
 import { restSpot, roomAt, campSeats } from "./rest.js";
 import { typeOf, TYPE_ICON, TYPES, TYPE_COLOR, typeText, typeLabel } from "./types.js";
@@ -3493,8 +3493,10 @@ export default class PokemonHerd extends View {
     // (Mega Evolved for the fight, as the exchange reckons it: its Mega's moves.)
     const mega = megaShown(pk, "working");
     const key = fighterKey(pk.dex, { form: pk.form, mega: mega ? (megaForm(pk.dex, pk.megaKind)?.kind ?? "") : null }), wildKey = fighterKey(v.pick.dex, { form: v.pick.form });
-    const lock = v.abil?.own === drop.addr ? lockOf(v.abil.o) : null;
-    const set = movesetOf(key, chosenFor(pk, key)).filter((m) => !lock || m.name === lock);
+    const lock = v.abil?.own === drop.addr ? lockOf(v.abil.o) : null, last = v.abil?.own === drop.addr ? v.abil.o?.last : null;
+    // (Gigaton Hammer, Blood Moon: not offered the turn after it was used, moves.js NO_REPEAT; all of them if that left none.)
+    const known = movesetOf(key, chosenFor(pk, key)).filter((m) => !lock || m.name === lock), fresh = known.filter((m) => !(NO_REPEAT.has(m.name) && m.name === last));
+    const set = fresh.length ? fresh : known;
     tr.choosing = { addr: drop.addr, at: now, until: now + CHOOSE_MS, drop: { ...drop }, moves: set.map((m) => ({ name: m.name, type: m.type, physical: m.physical, status: !!m.status, eff: m.status ? 1 : v.abil?.w && knownImmune(v.abil.w, m, slotsOf(v.pick.dex, v.pick.form)) ? 0 : effectOn(m.type, wildKey) })) }; // (×0 too for an ability it's shown: Levitate)
     tr.nextAt = null;
     // It's the one fighting from now: it steps off to its battle's spot (fightGap: as the exchange
@@ -4489,8 +4491,8 @@ export default class PokemonHerd extends View {
         const dmgOnOwn = (m) => damage(wildKey, ownKey, avg, { ...(so.typeAs ? { tt: [so.typeAs] } : {}), mul: (stabOn(sw, wildTy, m.type) ? 1.5 : 1) * OWN_TAKE, type: m.type, ...moveHow({ ...m, power: m.power ?? powerOf(m.name) }), alphaAttacker: !!v.pick.alpha, alphaTarget: !!pk.alpha, ctx: { nb: pk.nature, ...(v.trainer ? { na: v.pick.nature, ea: v.trainer.effort ?? TEAM_EFFORT } : {}) } }).dmg;
         // Its moves' power as it can tell now (abilities.js powerNow: Facade burned, Brine on one low;
         // moving first or after by Speed and priority, Avalanche hit first).
-        const guessOwn = (m) => { const pr = PRIORITY[m.name] ?? 0, later = pr < 0 || (pr === 0 && spWild > spOwn); return { ...m, power: powerNow({ name: m.name, power: powerOf(m.name) }, { selfStatus: so.status ?? null, targetStatus: sw.status ?? null, selfHp: so.hp ?? 1, targetHp: hp, selfItem: so.item, targetItem: sw.item, first: !later, hurt: later }) }; };
-        const guessWild = (m) => { const pr = PRIORITY[m.name] ?? 0, later = pr < 0 || (pr === 0 && spOwn > spWild); return { ...m, power: powerNow({ name: m.name, power: powerOf(m.name) }, { selfStatus: sw.status ?? null, targetStatus: so.status ?? null, selfHp: hp, targetHp: so.hp ?? 1, selfItem: sw.item, targetItem: so.item, first: !later, hurt: later }) }; };
+        const guessOwn = (m) => { const pr = PRIORITY[m.name] ?? 0, later = pr < 0 || (pr === 0 && spWild > spOwn); return { ...m, power: powerNow({ name: m.name, power: powerOf(m.name) }, { selfStatus: so.status ?? null, targetStatus: sw.status ?? null, selfHp: so.hp ?? 1, targetHp: hp, selfItem: heldItem(so), targetItem: heldItem(sw), first: !later, hurt: later }) }; };
+        const guessWild = (m) => { const pr = PRIORITY[m.name] ?? 0, later = pr < 0 || (pr === 0 && spOwn > spWild); return { ...m, power: powerNow({ name: m.name, power: powerOf(m.name) }, { selfStatus: sw.status ?? null, targetStatus: so.status ?? null, selfHp: hp, targetHp: so.hp ?? 1, selfItem: heldItem(sw), targetItem: heldItem(so), first: !later, hurt: later }) }; };
         // Both sides pick as the games' trainers (moves.js pickMove `ai`), yours on a wild one to
         // weaken it, not knock it out (`catching`: its quick move first when slower and in danger);
         // a wild one any of its moves (the games' wild ones have no AI).
@@ -4615,13 +4617,13 @@ export default class PokemonHerd extends View {
           Object.assign(so, kept0); so.last = om.name; // (it moves: still held; Gigaton Hammer not again next turn)
           // A two-turn move (Solar Beam: abilities.js chargeTurn): this turn charging, its words; the hit next exchange.
           if (!om.status && chargeTurn(so, om, weather)) { ownIdle = true; setupSaid.own = CHARGE[om.name].say; return; }
-          if (vanished(sw)) om = { ...om, miss: true, mul: 0 }; // (it's out of reach: Shadow Force charging)
+          if (vanished(sw)) om = { ...om, miss: true, mul: 0, vanished: true }; // (it's out of reach: Shadow Force charging)
           if (om.status && om.inflict) { ownIdle = true; setupSaid.own = `${om.name}!`; inflictOn(om, sw, wildTypesSt, "wild"); return; }
           if (om.status) { setUp(om, so, "own"); return; }
           if (suckerFails(om, potion ? null : wm, wildFirst)) { omHit = { ...om, miss: true }; hit = { ...hit, text: "But it failed!" }; return; }
           if (ionDeluge && om.type === "normal") om = { ...om, type: "electric" }; // (its Plasma Fists before: a Normal move Electric)
           // Its power as the battle stands (abilities.js powerNow: Hex, Facade burned, Avalanche hit first…).
-          const pw1 = powerNow(om, { selfStatus: so.status ?? null, targetStatus: sw.status ?? null, selfHp: so.hp, targetHp: sw.hp, selfItem: so.item, targetItem: sw.item, first: !wildFirst, hurt: wildFirst && !!back && !back.setup && back.dmg > 0, targetHurt: sw.hp < hpStart.wild });
+          const pw1 = powerNow(om, { selfStatus: so.status ?? null, targetStatus: sw.status ?? null, selfHp: so.hp, targetHp: sw.hp, selfItem: heldItem(so), targetItem: heldItem(sw), first: !wildFirst, hurt: wildFirst && !!back && !back.setup && back.dmg > 0, targetHurt: sw.hp < hpStart.wild });
           if (pw1 !== om.power) om = { ...om, power: pw1 };
           const r1 = onHit(so, sw, om, { weather, missRate: om.missRate ?? missOf(om.name) });
           omHit = { ...om, miss: r1.miss, crit: r1.crit };
@@ -4675,13 +4677,13 @@ export default class PokemonHerd extends View {
             } }
           Object.assign(sw, kept0); sw.last = wm.name;
           if (!wm.status && chargeTurn(sw, wm, weather)) { wildIdle = true; setupSaid.wild = CHARGE[wm.name].say; back = { hp: so.hp, dmg: 0, strong: false, eff: 1, text: "", fainted: false, setup: true }; return; }
-          if (vanished(so)) wm = { ...wm, miss: true, mul: 0 };
+          if (vanished(so)) wm = { ...wm, miss: true, mul: 0, vanished: true };
           if (wm.status && wm.inflict) { wildIdle = true; setupSaid.wild = `${wm.name}!`; inflictOn(wm, so, ownTypesSt, "own"); back = { hp: so.hp, dmg: 0, strong: false, eff: 1, text: "", fainted: false, setup: true }; return; }
           if (wm.status) { setUp(wm, sw, "wild"); back = { hp: so.hp, dmg: 0, strong: false, eff: 1, text: "", fainted: false, setup: true }; return; }
           if (suckerFails(wm, switched ? null : om, !wildFirst)) { wmFailed = true; back = { hp: so.hp, dmg: 0, strong: false, eff: 1, text: "But it failed!", fainted: false }; return; }
           const ownBefore = so.hp;
           if (ionDeluge && wm.type === "normal") wm = { ...wm, type: "electric" }; // (yours used Plasma Fists first)
-          const pw2 = powerNow(wm, { selfStatus: sw.status ?? null, targetStatus: so.status ?? null, selfHp: sw.hp, targetHp: ownBefore, selfItem: sw.item, targetItem: so.item, first: wildFirst, hurt: !wildFirst && hit.dmg > 0, targetHurt: ownBefore < hpStart.own });
+          const pw2 = powerNow(wm, { selfStatus: sw.status ?? null, targetStatus: so.status ?? null, selfHp: sw.hp, targetHp: ownBefore, selfItem: heldItem(sw), targetItem: heldItem(so), first: wildFirst, hurt: !wildFirst && hit.dmg > 0, targetHurt: ownBefore < hpStart.own });
           if (pw2 !== wm.power) wm = { ...wm, power: pw2 };
           const r2 = onHit(sw, so, wm, { weather, missRate: wm.missRate ?? missOf(wm.name) });
           if (wm.name === "Plasma Fists" && !r2.miss) ionDeluge = true;

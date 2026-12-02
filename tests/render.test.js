@@ -2090,6 +2090,34 @@ test("a trainer's battle: Swords Dance raises yours, no blow", () => {
   assert.ok((st.mons.t1.sparNotes ?? []).some((n) => /Swords Dance! Atk↑↑/.test(n.text)), JSON.stringify(st.mons.t1.sparNotes));
 });
 
+// Choose moves: Gigaton Hammer used last turn isn't offered again (moves.js NO_REPEAT).
+test("Choose moves: no Gigaton Hammer twice in a row", async () => {
+  seed();
+  H.store.set(`${ids.MOD}-settings`, { v: 1, chooseMoves: true });
+  await new Promise((r) => setTimeout(r, 300)); // (settings are read again after 250 ms)
+  setPanes({ ...H.store.get(ids.MOD).panes, p1: { dex: 959, jobs: 3, moves: ["Gigaton Hammer", "Play Rough"] } });
+  const st = view({ rows: 1, scale: 0.75 });
+  st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+  const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+  const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+  st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+  st.trainerArt = { ace: { custom: true, standL: "a.png", walkL: "a.png", standR: "b.png", walkR: "b.png", w: 30, h: 60 } };
+  st.tick(cx);
+  const now = Date.now();
+  const side = () => ({ ab: "", hp: 1, st: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, item: "", locked: null });
+  st.visitor = { id: "trgh", pick: { dex: 143, hp: 1, abil: 0, trainer: true }, dir: "l", row: 0, from: 800, to: 799, start: now - 9000, dur: 1000, x: 800, purse: 0,
+    halt: { kind: "trainer", x: 800, at: now, until: now + 60000, icon: "❗", face: "L" },
+    trainer: { cls: "ace", title: "Ace Trainer", name: "Mia", team: [{ dex: 143 }], idx: 0, waited: true },
+    abil: { own: "t1", idx: 0, o: { ...side(), last: "Gigaton Hammer" }, w: side() } };
+  Object.assign(st.mons.t1, { x: 760, moving: false, react: null, restUntil: 0, battleUntil: 0, sparNotes: [] });
+  st.dropAt = { addr: "t1", dizzy: false };
+  st.tick(cx);
+  const ch = st.visitor.trainer.choosing;
+  assert.ok(ch, "its chips");
+  assert.deepEqual(ch.moves.map((m) => m.name), ["Play Rough"]);
+  H.store.set(`${ids.MOD}-settings`, {});
+});
+
 // Choose moves (Settings): against a trainer, yours' turn waits on its chips; one clicked, the
 // exchange with it; none in time, the AI's. Off: as before.
 test("Choose moves: chips first, then the exchange with the one picked", async () => {

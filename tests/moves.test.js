@@ -402,3 +402,9 @@ test("Weather Ball takes the weather's type at 100; the late moves' priority", a
   assert.equal(pickMove("700", "6", () => 0.5, { moves: ["Weather Ball"], weather: "rain" }).eff, 2, "Water on Charizard");
   assert.deepEqual([PRIORITY["Circle Throw"], PRIORITY["Dragon Tail"], PRIORITY["Beak Blast"]], [-6, -6, -3]);
 });
+
+// False Swipe never knocks one out (abilities.js SPARES): the AI doesn't count it a finisher.
+test("the AI: False Swipe isn't a knock-out; another that is goes first", () => {
+  const r = pickMove("212", "143", () => 0.5, { moves: ["False Swipe", "X-Scissor"], ai: true, dmgOf: (m) => (m.name === "False Swipe" ? 2 : 1), targetHp: 0.5 });
+  assert.equal(r.name, "X-Scissor");
+});

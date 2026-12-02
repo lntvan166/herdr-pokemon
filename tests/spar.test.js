@@ -393,7 +393,45 @@ test("a spar: False Swipe leaves a sliver; Torch Song raises its user's Sp. Atk"
   for (let s = 1; s <= 20; s++) {
     const r = sparTurns({ key: "212", moves: ["False Swipe"], ab: "" }, { key: "10", moves: ["Tackle"], ab: "" }, seeded(s), (m) => m, null, { rounds: 3, hp: { a: 1, b: 0.05 } });
     for (const t of r.turns) if (t.move?.name === "False Swipe" && !t.move.miss) { assert.ok(t.hp >= 0.01, "a sliver"); swiped++; }
-    assert.ok(r.hp.b > 0);
+    // (Not a finisher to the AI, so it may rise to its type's top move, 1 in 8, which can knock it out.)
+    if (!r.turns.some((t) => t.by === "a" && t.move && t.move.name !== "False Swipe")) assert.ok(r.hp.b > 0);
   }
   assert.ok(swiped > 0);
+});
+
+// A used-up item (Focus Sash spent) is held no more: Knock Off ×1, nothing knocked off; Acrobatics ×2.
+test("a spar: Knock Off on a spent Focus Sash, Acrobatics with one; seeded", () => {
+  const seeded = (s) => () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  const spent = { st: { status: null, stage: {} }, ab: { ab: "", hp: 1, st: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, item: "focus-sash", used: true, locked: null } };
+  let knocks = 0, acro = 0;
+  for (let s = 1; s <= 20; s++) {
+    const k = sparTurns({ key: "461", moves: ["Knock Off"], ab: "" }, { key: "143", moves: ["Body Slam"], ab: "" }, seeded(s), (m) => m, null, { rounds: 1, stay: { b: spent } });
+    const kt = k.turns.find((x) => x.move?.name === "Knock Off");
+    if (kt && !kt.move.miss) { assert.equal(kt.move.power, 65); assert.ok(!kt.knock); knocks++; }
+    const a = sparTurns({ key: "6", moves: ["Acrobatics"], ab: "" }, { key: "143", moves: ["Body Slam"], ab: "" }, seeded(s), (m) => m, null, { rounds: 1, stay: { a: spent } });
+    const at = a.turns.find((x) => x.move?.name === "Acrobatics");
+    if (at) { assert.equal(at.move.power, 110); acro++; }
+  }
+  assert.ok(knocks > 0 && acro > 0, `${knocks} ${acro}`);
+});
+
+// Paralysed and confused, as the wild fights (main.js): its paralysis first (a turn lost there
+// leaves its confusion as it was), then its confusion.
+test("a spar: paralysis before confusion, as the wild fights; seeded", () => {
+  const seeded = (s) => () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  const real = Math.random;
+  Math.random = () => { throw new Error("Math.random reached"); };
+  let par = 0, snapped = 0;
+  try {
+    for (let s = 1; s <= 60; s++) {
+      const both = (n) => ({ st: { status: "par", stage: {} }, ab: { ab: "", hp: 1, st: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, item: "", locked: null, confused: n } });
+      const r = sparTurns({ key: "143", moves: ["Body Slam"], ab: "" }, { key: "10", moves: ["Tackle"], ab: "" }, seeded(s), (m) => m, null, { rounds: 1, stay: { a: both(3) } });
+      const t = r.turns.find((x) => x.by === "a");
+      if (t?.skip === "par") { assert.equal(r.stay.a.ab.confused, 3, "its confusion untouched"); par++; }
+      const e = sparTurns({ key: "143", moves: ["Body Slam"], ab: "" }, { key: "10", moves: ["Tackle"], ab: "" }, seeded(s), (m) => m, null, { rounds: 1, stay: { a: both(1) } });
+      const u = e.turns.find((x) => x.by === "a");
+      if (u && !u.skip) { assert.ok(u.snap, "snapped out, then moved"); snapped++; }
+    }
+  } finally { Math.random = real; }
+  assert.ok(par > 0 && snapped > 0, `${par} ${snapped}`);
 });

@@ -206,11 +206,12 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   // A Normal move made another type (×1.2).
   const skin = { aerilate: "flying", pixilate: "fairy", refrigerate: "ice", galvanize: "electric" }[att.ab];
   if (skin && type === "normal") { type = skin; base *= 1.2; said.att.push(att.ab); eff = how.effOf ? how.effOf(type) : eff; }
-  // Accuracy: No Guard never misses; Compound Eyes ×1.3; Hustle ×0.8.
+  // Accuracy: No Guard never misses (one out of reach too: `move.vanished`, Shadow Force charging);
+  // Compound Eyes ×1.3 (not on one out of reach); Hustle ×0.8.
   const acc = 1 - (how.missRate ?? 0);
   if (miss && (att.ab === "no-guard" || def.ab === "no-guard")) { miss = false; said[att.ab === "no-guard" ? "att" : "def"].push("no-guard"); }
   // (Of the misses, the share Compound Eyes turns to hits: so it hits acc × 1.3 of the time in all.)
-  else if (miss && att.ab === "compound-eyes" && acc < 1 && rnd() < (Math.min(1, acc * 1.3) - acc) / (1 - acc)) { miss = false; said.att.push("compound-eyes"); }
+  else if (miss && !move.vanished && att.ab === "compound-eyes" && acc < 1 && rnd() < (Math.min(1, acc * 1.3) - acc) / (1 - acc)) { miss = false; said.att.push("compound-eyes"); }
   if (!miss && att.ab === "hustle" && move.physical && rnd() < 0.2) miss = true;
   // Crits: Super Luck a stage higher (1 in 8), Battle and Shell Armor none.
   if (!crit && att.ab === "super-luck" && rnd() < 1 / 16) { crit = true; said.att.push("super-luck"); }
@@ -406,6 +407,8 @@ export function chargeTurn(side, move, weather = null) {
 }
 // Out of reach this turn (Shadow Force charging): the other's move misses it.
 export const vanished = (side) => !!CHARGE[side?.charging]?.vanish;
+// What it holds, if not used up (Focus Sash, Weakness Policy, Air Balloon spent: `used`): "" else.
+export const heldItem = (side) => (side?.item && !side.used ? side.item : "");
 // A move's power as the battle stands, as the games' (`move.power` its own): Facade ×2 with a
 // status of its own (burned, paralysed, poisoned), Hex and Infernal Parade on one with any,
 // Venoshock and Barb Barrage on one poisoned, Wake-Up Slap on one asleep, Smelling Salts on one
@@ -439,7 +442,7 @@ export function powerNow(move, c = {}) {
 // one asleep ("woke"), Smelling Salts cures one paralysed ("cured"): `target` its side ({ item }),
 // `st` its status holder ({ status, sleep }). What happened, or null.
 export function afterLanded(move, target, st) {
-  if (move.name === "Knock Off" && target.item) { target.item = ""; return "knock"; }
+  if (move.name === "Knock Off" && heldItem(target)) { target.item = ""; return "knock"; }
   if (move.name === "Wake-Up Slap" && st.status === "slp") { st.status = null; st.sleep = 0; return "woke"; }
   if (move.name === "Smelling Salts" && st.status === "par") { st.status = null; return "cured"; }
   return null;
