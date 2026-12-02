@@ -566,7 +566,7 @@ export function progress(daily, ev, n = 1, dex = null) {
   if (ev === "job" && dex) count.top[dex] = (count.top[dex] ?? 0) + n;
   const done = [];
   const tasks = daily.tasks.map((t) => {
-    const hit = t.id === ev || (t.id === "type" && ev === "job" && dex && typeOf(dex) === t.type);
+    const hit = t.id === ev || (t.id === "type" && ev === "job" && dex && typesOf(dex).includes(t.type)); // (either of its types: Gallade, Psychic/Fighting, counts for Fighting)
     if (!hit || t.n >= t.goal) return t;
     const next = { ...t, n: Math.min(t.goal, t.n + n) };
     if (next.n >= t.goal) done.push(next);

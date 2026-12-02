@@ -494,3 +494,12 @@ test("health heals by itself, but not while a Battle Tower climb is on (from whe
   assert.equal(healthNow({ hp: 0.3, at: 5000 }, 5000 + half, 1000), 0.3); // hurt in the climb: as it is
   assert.equal(healthNow({ hp: 0, at: 1, rest: 9e15 }, 2, 1), null); // fainted: resting still
 });
+
+// The type task counts either of its types: Gallade (Psychic/Fighting) finishing a job counts for a
+// Fighting-type task, not only one whose first type is Fighting.
+test("the type task: a job by a Pokémon of that type as its second type counts", () => {
+  const d0 = { day: "d", tasks: [{ id: "type", goal: 3, n: 0, type: "fighting" }], count: { top: {} } };
+  const r = progress(d0, "job", 1, 475);
+  assert.equal(r.daily.tasks[0].n, 1, "Gallade counts");
+  assert.equal(progress(d0, "job", 1, 25).daily.tasks[0].n, 0, "Pikachu doesn't");
+});
