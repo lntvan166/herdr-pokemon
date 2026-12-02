@@ -126,6 +126,8 @@ export const exclusiveOf = (attacker) => {
 // those). (Grassy Glide: only in Grassy Terrain, which there isn't here.)
 export const PRIORITY = { "Ice Shard": 1, "Sucker Punch": 1, "Quick Attack": 1, "Mach Punch": 1, "Bullet Punch": 1, "Aqua Jet": 1, "Shadow Sneak": 1,
   "Vacuum Wave": 1, "Accelerock": 1, "Water Shuriken": 1, "Thunderclap": 1, "Extreme Speed": 2 }; // (first whatever the Speed)
+// Never twice in a row, as the games' (Gigaton Hammer, Blood Moon): pickMove `how.last`.
+export const NO_REPEAT = new Set(["Gigaton Hammer", "Blood Moon"]);
 export const DRAIN_AT = 0.5; // (its health at or below: a draining move preferred, pickMove)
 export const DRAIN = { "Giga Drain": 0.5, "Drain Punch": 0.5, "Draining Kiss": 0.75, "Oblivion Wing": 0.75, ...SIG_DRAIN };
 export const ULTIMATE = 1 / 8;
@@ -259,9 +261,13 @@ function setupScore(m, how, set, rnd, canKO = false) {
 // A best damage roll against the average (trainer.js gameDamage: 0.85–1.0, 0.925 on average).
 const BEST_ROLL = 1 / 0.925;
 export function pickMove(attacker, target, rnd = Math.random, how = {}) {
-  // A Choice item: only the move it chose first (`how.lock`) while it stays in.
-  const all = movesetOf(attacker, how.moves), locked = how.lock ? all.filter((m) => m.name === how.lock) : [];
-  const set = locked.length ? locked : all;
+  // A Choice item: only the move it chose first (`how.lock`) while it stays in. `how.force`: the one
+  // it must use (a rampage's, a two-turn move's hit: abilities.js forcedMove), as it is, not risen.
+  // `how.last`: its move the turn before (Gigaton Hammer, Blood Moon: never twice in a row, NO_REPEAT).
+  const all = movesetOf(attacker, how.moves), forced = how.force ? all.filter((m) => m.name === how.force) : [];
+  const locked = how.lock ? all.filter((m) => m.name === how.lock) : [];
+  const fresh = (l) => { const ok = l.filter((m) => !(NO_REPEAT.has(m.name) && m.name === how.last)); return ok.length ? ok : l; };
+  const set = forced.length ? forced : locked.length ? locked : fresh(all);
   const own = typesOf(attacker);
   const stabOf = (t) => (own.includes(t) ? STAB : 1);
   // What each would do (its own move as its rule makes it: Judgment's type, Arrows on a flier).
@@ -288,7 +294,7 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   // selfHurt). (Two such, neither able to hurt the other, fought on for ever.)
   const touches = (m) => !m.status && effOf(m) > 0 && !how.immune?.({ ...m, eff: effOf(m) });
   const setupLeft = (m) => m.status && (m.inflict ? canStatus({ status: how.targetStatus ?? null, ab: "", confused: how.targetConfused ?? 0 }, m.inflict, typesOf(target), m.name) && !how.immune?.(m) : m.stages.some(([st, n]) => n > 0 && (how.stages?.[st] ?? 0) < 6));
-  if (set.length && !how.meant && !set.some(touches) && !set.some(setupLeft)) { // (`how.meant`: chosen already, for another: a switch)
+  if (set.length && !how.meant && !forced.length && !set.some(touches) && !set.some(setupLeft)) { // (`how.meant`: chosen already, for another: a switch)
     const crit = rnd() < CRIT;
     return { type: "typeless", name: "Struggle", physical: true, ultimate: false, crit, miss: false, stab: false, power: 50, mul: crit ? CRIT_HIT : 1, eff: 1, missRate: 0, struggle: true };
   }
@@ -344,7 +350,7 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   // it is); else 1 in 8 its type's signature move.
   // Risen (1 in 8): its type's strongest move (TOP_MOVE), sure to hit, a gift: Zap Cannon chosen
   // hits half the time, as the games'; an Electric move risen to it never misses.
-  const rises = !ex && !base.sig && !how.keep?.[k] && roll < ULTIMATE;
+  const rises = !ex && !base.sig && !how.keep?.[k] && !forced.length && roll < ULTIMATE;
   const ultimate = !!ex || rises || !!base.sig; // (not one picked to finish it: Sucker Punch stays quick)
   const crit = ex?.crit === "always" || rnd() < (ex?.crit === "high" ? 1 / 8 : CRIT);
   const name = rises ? TOP_MOVE[base.type] : base.name;

@@ -233,9 +233,10 @@ export function duel(a, b, A, B, now, fight, at = null) {
     const leftNotes = () => { if (!tn.left) return; for (const [kk, h] of Object.entries(tn.left)) seq[kk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["recoil", "Leftovers"], hp: h }); t += NOTE_MS + 100; };
     // It woke up (asleep before): said first, then its turn.
     if (tn.woke) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["skip", "wake"] }); t += NOTE_MS + 100; }
-    // It can't move (paralysed, frozen, flinched): a shudder and the game's words.
+    if (tn.snap) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["skip", "snap"] }); t += NOTE_MS + 100; }
+    // It can't move (paralysed, frozen, flinched, resting, hurt in its confusion: its health then): a shudder and the game's words.
     if (tn.skip) {
-      seq[k].push({ at: t, until: t + NOTE_MS, anim: reactionAnim("startle", S.has), note: ["skip", tn.skip] });
+      seq[k].push({ at: t, until: t + NOTE_MS, anim: reactionAnim("startle", S.has), note: ["skip", tn.skip], ...(tn.hp !== undefined ? { hp: tn.hp } : {}) });
       t += NOTE_MS + 200;
       leftNotes();
       continue;
@@ -266,6 +267,8 @@ export function duel(a, b, A, B, now, fight, at = null) {
     if (tn.recoil) { seq[k].push({ at: t, until: t + NOTE_MS, anim: reactionAnim("startle", S.has), note: ["recoil", tn.recoil.word], hp: tn.recoil.hp }); t += NOTE_MS + 100; }
     if (tn.drain) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["drain", "drain"], hp: tn.drain.hp }); t += NOTE_MS + 100; }
     if (tn.effect) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.effect] }); t += NOTE_MS + 100; }
+    if (tn.effect2) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.effect2] }); t += NOTE_MS + 100; }
+    if (tn.fatigue) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", "fatigue"] }); t += NOTE_MS + 100; }
     if (tn.tick) { seq[k].push({ at: t, until: t + NOTE_MS, anim: reactionAnim("startle", S.has), note: ["tick", tn.tick.kind], hp: tn.tick.hp }); t += NOTE_MS + 100; }
     leftNotes();
   }

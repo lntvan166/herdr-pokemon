@@ -371,3 +371,20 @@ test("catching: a sleep move first, then Thunder Wave; on one with a status, att
   const c = {}; for (let i = 0; i < 200; i++) { const n = pickMove("97", "16", Math.random, plain({ slower: true })).name; c[n] = (c[n] ?? 0) + 1; }
   assert.ok(c["Thunder Wave"] === 200, `slower: Thunder Wave (+2) over Hypnosis (+1): ${JSON.stringify(c)}`);
 });
+
+// Held to a move (a rampage, a two-turn move's hit: `force`): that one, as it is (never risen),
+// even where the AI would choose another; Gigaton Hammer and Blood Moon never twice in a row (`last`).
+test("pickMove: `force` holds it to one move, never risen; NO_REPEAT moves not twice in a row", async () => {
+  const { NO_REPEAT } = await import("../mods/pokemon-herd/moves.js");
+  const dmgOf = () => 0.3;
+  for (let i = 0; i < 200; i++) {
+    const m = pickMove("149", "36", Math.random, { moves: ["Outrage", "Fire Punch"], force: "Outrage", ai: true, dmgOf });
+    assert.equal(m.name, "Outrage");
+    assert.ok(!m.risen);
+  }
+  assert.ok(NO_REPEAT.has("Gigaton Hammer") && NO_REPEAT.has("Blood Moon"));
+  for (let i = 0; i < 100; i++) assert.notEqual(pickMove("959", "143", Math.random, { moves: ["Gigaton Hammer", "Play Rough"], last: "Gigaton Hammer" }).name, "Gigaton Hammer");
+  let hammer = 0;
+  for (let i = 0; i < 100; i++) if (pickMove("959", "143", Math.random, { moves: ["Gigaton Hammer", "Play Rough"], last: "Play Rough" }).name === "Gigaton Hammer") hammer++;
+  assert.ok(hammer > 0);
+});

@@ -479,3 +479,30 @@ test("Wonder Guard doesn't block status moves; Sap Sipper does block Spore", asy
   const how = { moves: ["Spore", "Thunder Wave", "Energy Ball", "Body Slam"], ai: true, dmgOf: () => 0.2, targetHp: 1, stages: {}, selfHp: 1, first: true, catching: true, koAt: 2, immune: (m) => knownImmune(wg, m) };
   for (let i = 0; i < 50; i++) assert.equal(pickMove("756", "292", Math.random, how).name, "Spore");
 });
+
+// Rampage (abilities.js rampageAfter): 2 or 3 turns, then confused by fatigue; a miss ends it, no
+// confusion; Own Tempo never confused; one risen to it (a gift) none.
+test("rampageAfter: 2 or 3 turns in all, then confused; a miss ends it; Own Tempo spared", async () => {
+  const { rampageAfter, forcedMove, lostTurn } = await import("../mods/pokemon-herd/abilities.js");
+  const out = { name: "Outrage" };
+  for (const [r, turns] of [[0.1, 2], [0.9, 3]]) {
+    const s = newSide("", 1);
+    const seen = [];
+    for (let i = 0; i < turns; i++) { seen.push(forcedMove(s)); assert.equal(rampageAfter(s, out, true, () => r), i === turns - 1); }
+    assert.deepEqual(seen, [null, ...Array(turns - 1).fill("Outrage")]);
+    assert.ok(s.confused >= 2 && s.confused <= 5 && !s.rampage);
+  }
+  const s = newSide("", 1);
+  rampageAfter(s, out, true, () => 0.9);
+  assert.equal(rampageAfter(s, out, false, () => 0.9), false, "missed: over");
+  assert.ok(!s.rampage && !s.confused);
+  const t = newSide("own-tempo", 1);
+  rampageAfter(t, out, true, () => 0.1);
+  assert.equal(rampageAfter(t, out, true, () => 0.1), false);
+  assert.ok(!t.confused && !t.rampage);
+  const u = newSide("", 1);
+  assert.equal(rampageAfter(u, { name: "Outrage", risen: true }, true, () => 0.1), false);
+  assert.equal(u.rampage, null);
+  rampageAfter(u, out, true, () => 0.1); lostTurn(u);
+  assert.equal(forcedMove(u), null, "a turn lost ends it");
+});

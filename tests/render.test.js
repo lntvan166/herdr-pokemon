@@ -1625,6 +1625,44 @@ test("a trainer's battle: Giga Impact, then a turn resting", () => {
   assert.ok(rested, "its turn resting");
 });
 
+// Outrage, as the games: held to it (its rampage) whatever it would choose, even on a Fairy it does
+// nothing to (and that ends it, no confusion); its last turn landed: confused by fatigue.
+test("a trainer's battle: a rampage holds it to Outrage, then confusion by fatigue", () => {
+  seed();
+  setPanes({ ...H.store.get(ids.MOD).panes, p1: { dex: 149, jobs: 1, mega: "off", moves: ["Outrage", "Fire Punch"] } });
+  const st = view({ rows: 1, scale: 0.75 });
+  st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+  const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+  const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+  st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+  st.trainerArt = { ace: { custom: true, standL: "a.png", walkL: "a.png", standR: "b.png", walkR: "b.png", w: 30, h: 60 } };
+  st.tick(cx);
+  const now = Date.now();
+  const stage0 = () => ({ atk: 0, def: 0, spa: 0, spd: 0, spe: 0 });
+  const meet = (id, dex, moves) => {
+    st.visitor = { id, pick: { dex, hp: 1, abil: 0, moves }, dir: "l", row: 0, from: 800, to: 799, start: now - 9000, dur: 1000, x: 800, purse: 0,
+      halt: { kind: "trainer", x: 800, at: now, until: now + 60000, icon: "❗", face: "L" },
+      trainer: { cls: "ace", title: "Ace Trainer", name: "Mia", team: [{ dex, moves }], idx: 0, waited: true, fought: true, fighter: "t1" },
+      abil: { own: "t1", okey: 149, idx: 0, o: { ab: "", hp: 1, st: stage0(), item: "", rampage: { move: "Outrage", left: 1 } }, w: { ab: "", hp: 1, st: stage0(), item: "" } } };
+    Object.assign(st.mons.t1, { x: 760, moving: false, react: null, restUntil: 0, battleUntil: 0, sparNotes: [], hp: 1, hpAt: Date.now() });
+    st.dropAt = { addr: "t1", dizzy: false };
+    st.tick(cx);
+    return st.visitor;
+  };
+  let fairy = 0, tired = 0;
+  for (let i = 0; i < 12 && (!fairy || !tired); i++) {
+    const v = meet(`trfa${i}`, 36, ["Moonblast"]); // Clefable: Outrage does nothing
+    if (v.fight?.ownMove && !v.fight.wildFirst) {
+      assert.equal(v.fight.ownMove.name, "Outrage", "held to it");
+      assert.ok(!v.abil.o.rampage && !v.abil.o.confused, "ended, no confusion");
+      fairy++;
+    }
+    const w = meet(`trsh${i}`, 213, ["Rock Slide"]); // Shuckle
+    if (w.fight?.ownMove?.name === "Outrage" && !w.fight.ownMove.miss && w.fight.blow) { assert.ok(w.abil.o.confused >= 1, "confused by fatigue"); assert.ok(!w.abil.o.rampage); tired++; }
+  }
+  assert.ok(fairy > 0 && tired > 0, `${fairy} ${tired}`);
+});
+
 // Dynamic Punch (always confuses): the trainer's Pokémon confused; Regenerator: switched out, a third back.
 test("a trainer's battle: Dynamic Punch confuses; Regenerator heals one switched out", () => {
   seed();

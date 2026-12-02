@@ -126,7 +126,8 @@ test("a spar with a seeded rnd never reaches Math.random: same seed, same fight"
   try {
     for (const [a, b] of [[{ key: 6, ab: "blaze", held: "life-orb" }, { key: 445, ab: "rough-skin", held: "rocky-helmet" }],
                           [{ key: 94, ab: "cursed-body" }, { key: 248, ab: "sand-stream" }],
-                          [{ key: 658, ab: "protean" }, { key: 143, ab: "thick-fat", held: "leftovers" }]]) {
+                          [{ key: 658, ab: "protean" }, { key: 143, ab: "thick-fat", held: "leftovers" }],
+                          [{ key: "149", moves: ["Outrage", "Fire Punch"] }, { key: "94", moves: ["Confuse Ray", "Shadow Ball"] }]]) {
       for (let s = 1; s <= 40; s++) assert.deepEqual(sparTurns(a, b, seeded(s)), sparTurns(a, b, seeded(s)));
     }
   } finally { Math.random = real; }
@@ -229,4 +230,87 @@ test("Plasma Fists turns the rest of the turn's Normal moves Electric; Headlong 
   // Without it, Body Slam stays Normal.
   const r = sparTurns({ key: "6", moves: ["Flamethrower"] }, { key: "143", moves: ["Body Slam"] }, seeded(5), (m) => m, null, { rounds: 2 });
   for (const t of r.turns) if (t.move?.name === "Body Slam") assert.equal(t.move.type, "normal");
+});
+
+// Rampage moves, as the games (Gen 5 on): Outrage locks it in for 2 or 3 turns in all, then it's
+// confused by fatigue (Own Tempo: never); a rampage that misses or does nothing ends, no confusion;
+// one still going when a friend's battle meeting ends carries on against the next (stay).
+test("a spar: Outrage locks it in 2 or 3 turns, then confusion by fatigue; seeded, no Math.random", () => {
+  const seeded = (s) => () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  const real = Math.random;
+  Math.random = () => { throw new Error("Math.random reached"); };
+  let tired = 0, ownTempo = 0;
+  try {
+    for (let s = 1; s <= 80; s++) {
+      const a = { key: "149", moves: ["Outrage", "Fire Punch"], ab: "" }, b = { key: "143", moves: ["Body Slam"], ab: "thick-fat" };
+      const r = sparTurns(a, b, seeded(s), (m) => m, null, { rounds: 8, hp: { a: 1, b: 1 } });
+      assert.deepEqual(r, sparTurns(a, b, seeded(s), (m) => m, null, { rounds: 8, hp: { a: 1, b: 1 } }));
+      const mine = r.turns.filter((t) => t.by === "a");
+      mine.forEach((t, i) => {
+        if (!t.fatigue) return;
+        tired++;
+        assert.equal(t.move.name, "Outrage");
+        // 2 or 3 Outrages in a row that landed, this the last; not one before them (else 4).
+        let n = 0;
+        for (let j = i; j >= 0 && mine[j].move?.name === "Outrage" && !mine[j].move.miss && (j === i || !mine[j].fatigue); j--) n++;
+        assert.ok(n === 2 || n === 3, `seed ${s}: ${n} turns`);
+      });
+      const o = sparTurns({ ...a, ab: "own-tempo" }, b, seeded(s), (m) => m, null, { rounds: 8 });
+      assert.ok(o.turns.every((t) => !t.fatigue));
+      if (o.turns.filter((t) => t.by === "a" && t.move?.name === "Outrage" && !t.move.miss).length >= 2) ownTempo++;
+    }
+    assert.ok(tired > 5 && ownTempo > 0, `${tired} ${ownTempo}`);
+    assert.equal(NOTE_TEXT.effect.fatigue, "Confused by fatigue!");
+    // Carried on (stay): its last turn of rampage against the next one, even a Fairy it'd never
+    // choose Outrage on: Outrage, doing nothing, ends it there, no confusion.
+    const left = { st: { stage: {} }, ab: { ab: "", hp: 1, st: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, item: "", locked: null, rampage: { move: "Outrage", left: 1 } } };
+    for (let s = 1; s <= 10; s++) {
+      const f = sparTurns({ key: "149", moves: ["Outrage", "Fire Punch"], ab: "" }, { key: "36", moves: ["Moonblast"], ab: "" }, seeded(s), (m) => m, null, { rounds: 1, stay: { a: left } });
+      const t = f.turns.find((x) => x.by === "a");
+      if (t.skip) continue;
+      assert.equal(t.move.name, "Outrage", "held to it");
+      assert.equal(t.move.eff, 0);
+      assert.ok(!t.fatigue && !f.stay.a.ab.rampage && !f.stay.a.ab.confused, "ended, not confused");
+      const g = sparTurns({ key: "149", moves: ["Outrage", "Fire Punch"], ab: "" }, { key: "143", moves: ["Body Slam"], ab: "" }, seeded(s), (m) => m, null, { rounds: 1, stay: { a: left } });
+      const u = g.turns.find((x) => x.by === "a");
+      if (!u.skip && !u.move.miss) assert.ok(u.fatigue && g.stay.a.ab.confused >= 2, "its last turn: confused");
+    }
+  } finally { Math.random = real; }
+});
+
+// Giga Impact's rest, and confusion (Confuse Ray, Dynamic Punch: 1 in 3 it hits itself), in a spar
+// as with a wild one.
+test("a spar: Giga Impact, then a turn resting; Confuse Ray and Dynamic Punch confuse; seeded", () => {
+  const seeded = (s) => () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  const real = Math.random;
+  Math.random = () => { throw new Error("Math.random reached"); };
+  let rested = 0, ray = 0, hurt = 0, punch = 0;
+  try {
+    for (let s = 1; s <= 40; s++) {
+      const r = sparTurns({ key: "143", moves: ["Giga Impact"], ab: "" }, { key: "213", moves: ["Rock Slide"], ab: "" }, seeded(s), (m) => m, null, { rounds: 4 });
+      const mine = r.turns.filter((t) => t.by === "a");
+      mine.forEach((t, i) => { if (t.move?.name === "Giga Impact" && !t.move.miss && i + 1 < mine.length) { assert.equal(mine[i + 1].skip, "recharge"); rested++; } });
+      const c = sparTurns({ key: "94", moves: ["Confuse Ray"], ab: "" }, { key: "143", moves: ["Body Slam"], ab: "" }, seeded(s), (m) => m, null, { rounds: 4 });
+      for (const t of c.turns) {
+        if (t.move?.name === "Confuse Ray" && t.effect === "cnf") ray++;
+        if (t.skip === "cnf") { hurt++; assert.equal(t.by, "b"); assert.ok(t.hp < 1); }
+      }
+      const d = sparTurns({ key: "68", moves: ["Dynamic Punch"], ab: "" }, { key: "143", moves: ["Body Slam"], ab: "" }, seeded(s), (m) => m, null, { rounds: 2 });
+      for (const t of d.turns) if (t.move?.name === "Dynamic Punch" && !t.move.miss && t.hp > 0 && (t.effect === "cnf" || t.effect2 === "cnf")) punch++;
+    }
+  } finally { Math.random = real; }
+  assert.ok(rested > 0 && ray > 0 && hurt > 0 && punch > 0, `${rested} ${ray} ${hurt} ${punch}`);
+  assert.equal(NOTE_TEXT.skip.recharge, "It must recharge!");
+  assert.equal(NOTE_TEXT.skip.cnf, "It hurt itself in its confusion!");
+  // Played: hurt in its confusion, its bar drops with the words.
+  const S = { has: new Set(["Attack", "SpAttack", "Hurt"]), msOf: () => 600 };
+  for (let s = 1; s <= 40; s++) {
+    const c = sparTurns({ key: "94", moves: ["Confuse Ray"], ab: "" }, { key: "143", moves: ["Body Slam"], ab: "" }, seeded(s), (m) => m, null, { rounds: 4 });
+    const t = c.turns.find((x) => x.skip === "cnf");
+    if (!t) continue;
+    const a = { x: 0 }, b = { x: 100 };
+    duel(a, b, S, S, 0, c);
+    assert.ok(b.react.seq.some((x) => x.note?.[1] === "cnf" && x.hp === t.hp));
+    break;
+  }
 });

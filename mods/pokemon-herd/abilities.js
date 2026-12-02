@@ -351,7 +351,7 @@ const STATUS_ABIL_IMMUNE = { brn: ["water-veil", "water-bubble", "thermal-exchan
 // The status moves that are powders or sounds (the games' flags), by name.
 const POWDER_MOVES = new Set(["Spore", "Sleep Powder"]), SOUND_MOVES = new Set(["Sing", "Grass Whistle"]);
 export const STATUS_NAMES_SHORT = { brn: "BRN", par: "PAR", psn: "PSN", frz: "FRZ", slp: "SLP" };
-export const STATUS_SAY = { brn: "It's burned!", par: "It's paralyzed!", psn: "It's poisoned!", frz: "It's frozen solid!", slp: "It fell asleep!", cnf: "It became confused!" };
+export const STATUS_SAY = { brn: "It's burned!", par: "It's paralyzed!", psn: "It's poisoned!", frz: "It's frozen solid!", slp: "It fell asleep!", cnf: "It became confused!", fatigue: "Confused by fatigue!" };
 // Asleep: how many turns it loses (1 to 3), on the fight's rnd.
 export const sleepTurns = (rnd = Math.random) => 1 + Math.floor(rnd() * 3);
 // Confusion, as the games' (Gen 7 on): 2 to 5 turns; each, before its move, one time in three it
@@ -366,6 +366,27 @@ export function confusedTurn(side, rnd = Math.random) {
   return rnd() < 1 / 3 ? "hurt" : null;
 }
 export const CONFUSE_POWER = 40;
+// Rampage moves (Outrage, Petal Dance, Thrash, Raging Fury), as the games' (Gen 5 on): once used,
+// it's locked into it for 2 or 3 turns in all (rolled as it starts), then confused by fatigue (Own
+// Tempo: never). Its turn lost (asleep, fully paralysed, flinched, hurt in its confusion) or its
+// move missed or doing nothing: the rampage ends there, no confusion. `side.rampage`: { move,
+// left } (its turns still to come, this one counted). None for one risen to it (1 in 8: a gift).
+export const RAMPAGE = new Set(["Outrage", "Petal Dance", "Thrash", "Raging Fury"]);
+// After its move (`landed`: it hit and did something): true when it's now confused by fatigue.
+export function rampageAfter(side, move, landed, rnd = Math.random) {
+  if (!RAMPAGE.has(move?.name) || move.risen || !landed) { side.rampage = null; return false; }
+  if (side.rampage?.move !== move.name) side.rampage = { move: move.name, left: 2 + Math.floor(rnd() * 2) };
+  side.rampage.left--;
+  if (side.rampage.left > 0) return false;
+  side.rampage = null;
+  if (!canStatus(side, "cnf")) return false;
+  side.confused = confuseTurns(rnd);
+  return true;
+}
+// The move it must use this turn, if one holds it (a rampage; a two-turn move's hit), else null.
+export const forcedMove = (side) => side?.rampage?.move ?? side?.charging ?? null;
+// Its turn lost before it could move: a rampage or a charge ends there (the games').
+export const lostTurn = (side) => { side.rampage = null; side.charging = null; };
 // `move`: the status move's name, if one gives it (a powder, a sound: who's spared).
 export function canStatus(side, what, types = [], move = null) {
   // Confused (cnf): apart from the rest (a burned one can be confused too), while it's in; Own Tempo never.
