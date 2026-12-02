@@ -59,7 +59,9 @@ export const STATUS_COLOR = { cnf: "#e070b0", fatigue: "#e070b0", slp: "#a8a8d8"
 // weather's (main.js boosted). Round by round, the faster first (Speed: its nature and effort, halved
 // paralysed); each round each moves once. Returns { turns, winner: "a"|"b", hp: { a, b } }, a turn
 // being { by, move, dmg, hp (its target's after), effect?, drain? { hp: its own after } } when it
-// moves, { by, skip } when it can't (paralysis, freezing, flinching), with { tick: { kind, dmg, hp } }
+// moves, { by, skip } when it can't (paralysis, freezing, flinching, "recharge" after Giga Impact, "cnf"
+// hurt in its confusion with `hp` its own after, "charge" a two-turn move's first turn with `charge`
+// its name), with { tick: { kind, dmg, hp } }
 // when its burn or poison hurts it after. Each picks its move as the round starts; Ice Shard
 // (PRIORITY) goes first whatever the Speed. Their abilities: `entry` { a, b } (ids) shown as they
 // meet (Intimidate…); a turn's `abil` (ids) the ones that touched its hit, each once a spar.
