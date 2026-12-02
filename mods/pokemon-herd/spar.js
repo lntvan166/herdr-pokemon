@@ -99,14 +99,15 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = n
     // (One its target's ability makes nothing of, Levitate…, picked again: twice at most.)
     // (As the games' trainers: a move that knocks the other out now; a quick one first when slower.)
     const by = (to) => (to === "a" ? "b" : "a");
-    // (A fixed-damage one, Super Fang: its share as it is, of the other's health now: trainer.js fixedDamage.)
-    const dmgOf = (X, Y) => (m) => { const to = Y === side.a ? "a" : "b", d = damage(X.key, Y.key, () => 0.5, { mul: typesOfKey(X.key).includes(m.type) ? 1.5 : 1, type: m.type, ...moveHow({ ...m, power: m.power ?? powerOf(m.name) }), targetHp: hp[to], ctx: { na: X.nature, nb: Y.nature, ea: X.effort, eb: Y.effort } }); return d.fixed ? d.dmg : d.dmg * SPAR_HIT; };
+    // (A fixed-damage one, Super Fang: its share as it is, of the other's health now: trainer.js fixedDamage.
+    // `to`: the target's key; a mirror spar has the same one as A and B.)
+    const dmgOf = (X, Y, to) => (m) => { const d = damage(X.key, Y.key, () => 0.5, { mul: typesOfKey(X.key).includes(m.type) ? 1.5 : 1, type: m.type, ...moveHow({ ...m, power: m.power ?? powerOf(m.name) }), targetHp: hp[to], ctx: { na: X.nature, nb: Y.nature, ea: X.effort, eb: Y.effort } }); return d.fixed ? d.dmg : d.dmg * SPAR_HIT; };
     // Its moves' power as it can tell now (abilities.js powerNow: Facade burned, Brine on one low; moving
     // first or after by Speed and priority, Avalanche and the like hit first).
     const guess = (to, m) => { const me = by(to), pr = PRIORITY[m.name] ?? 0, later = pr < 0 || (pr === 0 && speed(to) > speed(me));
       return powerNow({ name: m.name, power: powerOf(m.name) }, { selfStatus: st[me].status ?? null, targetStatus: st[to].status ?? null, selfHp: hp[me], targetHp: hp[to], selfItem: heldItem(ab[me]), targetItem: heldItem(ab[to]), first: !later, hurt: later, targetHurt: false }); };
-    const how = (X, Y, to) => ({ targetSize: Y.size, moves: X.moves, weather, lock: lockOf(ab[by(to)]), last: ab[by(to)].last, targetConfused: ab[to].confused ?? 0, immune: (m) => knownImmune(ab[to], m, slotsOf(parseInt(side[to].key, 10))), ai: true, stages: ab[by(to)].st, selfHp: hp[by(to)], first: round === 0, targetStatus: st[to].status ?? null, dmgOf: (m) => dmgOf(X, Y)({ ...m, power: guess(to, m) }), targetHp: hp[to], slower: speed(to) > speed(by(to)),
-      threatened: movesetOf(Y.key, Y.moves).some((m) => !m.status && dmgOf(Y, X)(m) >= hp[by(to)]), foeBest: Math.max(0, ...movesetOf(Y.key, Y.moves).filter((m) => !m.status).map(dmgOf(Y, X))) });
+    const how = (X, Y, to) => ({ targetSize: Y.size, moves: X.moves, weather, lock: lockOf(ab[by(to)]), last: ab[by(to)].last, targetConfused: ab[to].confused ?? 0, immune: (m) => knownImmune(ab[to], m, slotsOf(parseInt(side[to].key, 10))), ai: true, stages: ab[by(to)].st, selfHp: hp[by(to)], first: round === 0, targetStatus: st[to].status ?? null, dmgOf: (m) => dmgOf(X, Y, to)({ ...m, power: guess(to, m) }), targetHp: hp[to], slower: speed(to) > speed(by(to)),
+      threatened: movesetOf(Y.key, Y.moves).some((m) => !m.status && dmgOf(Y, X, by(to))(m) >= hp[by(to)]), foeBest: Math.max(0, ...movesetOf(Y.key, Y.moves).filter((m) => !m.status).map(dmgOf(Y, X, by(to)))) });
     // Resting after Giga Impact (RECHARGE): no move. Held to one (a rampage: abilities.js forcedMove): that one.
     const pick = (X, Y, to) => {
       if (ab[by(to)].recharge) return { name: "", type: "normal", status: true, stages: [], resting: true };

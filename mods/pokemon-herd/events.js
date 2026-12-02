@@ -125,14 +125,16 @@ export const COUNTER_MS = 1200, BOSS_PUSH = 150; // (its own move gathers first:
 export const RAID_BACK = 0.6; // the boss's answer hurts 0.6 of a wild one's hit back (its moves have STAB and coverage)
 export const RAID_REST = 3 * 60000; // fainted in a raid: back in 3 minutes (not a wild fight's 10); a Revive at once
 export function raidHit(r, key, pane, type, now, rnd = Math.random, how = {}) {
-  const d = damage(key, r.boss.dex, rnd, { alphaTarget: !!r.boss.alpha, shadowAttacker: !!how.shadow, mul: how.move?.mul ?? 1, ...(how.move?.type ? { type: how.move.type } : {}), ...moveHow(how.move), ctx: { na: how.nature, ea: how.effort } });
+  const d = damage(key, r.boss.dex, rnd, { alphaTarget: !!r.boss.alpha, shadowAttacker: !!how.shadow, mul: how.move?.mul ?? 1, ...(how.move?.type ? { type: how.move.type } : {}), ...moveHow(how.move), targetHp: r.hp, ctx: { na: how.nature, ea: how.effort } });
   // Even a weak or wrong-typed one chips it: at least RAID_CHIP of a one-agent boss, before its
   // bulk. A miss does nothing.
   // Its bulk at this hit: by the agents on the field now (`how.agents`: each a Pokémon that can hit
   // it), so opening more agents to beat it makes it sturdier as they come (the bulk kept from its
   // laying, if not told).
   const bulk = Number.isFinite(how.agents) ? bulkFor(how.agents) : r.bulk ?? RAID_HP;
-  const dmg = how.move?.miss ? 0 : Math.max(RAID_CHIP * RAID_HP, d.dmg * (how.working ? WORKING_HIT : 1)) / bulk;
+  // (A fixed-damage one, Super Fang: half of what it has left, `targetHp` its health share now, so it
+  // fades as the boss weakens; fixed is fixed: no working ×.)
+  const dmg = how.move?.miss ? 0 : Math.max(RAID_CHIP * RAID_HP, d.dmg * (how.working && !d.fixed ? WORKING_HIT : 1)) / bulk;
   const hp = Math.max(0, r.hp - dmg);
   const bm = pickMove(r.boss.dex, key, rnd, { weather: how.weather }); // the boss's answer: its move (never a dash: it stands)
   const b = damage(r.boss.dex, key, rnd, { alphaAttacker: !!r.boss.alpha, alphaTarget: !!how.alpha, shadowTarget: !!how.shadow, mul: bm.mul, type: bm.type, ...moveHow(bm), ctx: { nb: how.nature } });

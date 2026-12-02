@@ -227,7 +227,8 @@ export function fixedDamage(name, attacker, target, targetHp = 1, how = {}) {
   const [type, , what] = FIXED_MOVES[name];
   if (effectOnTypes(how.type ?? type, how.types ?? typesOf(target)) === 0) return 0;
   const max = hpAt(statsFull(target)[0] ?? 70), cur = Math.max(0, Math.min(1, Number.isFinite(targetHp) ? targetHp : 1)) * max;
-  return (what === "half" ? Math.max(1, cur / 2) : what) / max;
+  // (Half: at 1 HP or less, all it has; above, never below 1 HP left, its health being whole HP in the games.)
+  return (what === "half" ? (cur <= 1 + 1e-9 ? cur : Math.min(Math.max(1, cur / 2), cur - 1)) : what) / max;
 }
 export function damage(attacker, target, rnd = Math.random, how = {}) {
   // A fixed-damage move (how.fixed, moveHow): its share as it is (fixedDamage; `how.targetHp` its
@@ -235,7 +236,8 @@ export function damage(attacker, target, rnd = Math.random, how = {}) {
   // callers leave out what they'd multiply a hit by (a spar's SPAR_HIT, its stages, a Mega's ×).
   if (isFixed(how.fixed)) {
     const share = how.mul === 0 ? 0 : fixedDamage(how.fixed, attacker, target, how.targetHp ?? 1, { type: how.type ?? FIXED_MOVES[how.fixed][0], ...(how.ctx?.tt ? { types: how.ctx.tt } : {}) });
-    const e = share > 0 || how.mul === 0 ? 1 : 0;
+    // (Its effect said as its type has it: a miss on a Ghost still "doesn't affect it".)
+    const e = effectOnTypes(how.type ?? FIXED_MOVES[how.fixed][0], how.ctx?.tt ?? typesOf(target)) === 0 ? 0 : 1;
     return { dmg: share, eff: e, text: EFFECT[e].text, fixed: true };
   }
   const eff = how.type ? (how.ctx?.tt ? effectOnTypes(how.type, how.ctx.tt) : effectOn(how.type, target)) : bestEffect(attacker, target); // (ctx.tt: the types it has now, Protean's)

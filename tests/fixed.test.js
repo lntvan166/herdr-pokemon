@@ -137,3 +137,47 @@ test("catching: Super Fang and a strong move on one low: Super Fang, never a kno
     if (!m.miss) assert.ok(!hitWild({ dex: "16", hp }, "20", Math.random, false, false, false, m.mul, m.type, m).fainted);
   }
 });
+
+test("raids: Super Fang halves the boss's health share left, over its bulk; fades as it weakens; no working ×", async () => {
+  const { newRaid, raidHit, RAID_HP, RAID_CHIP } = await import("../mods/pokemon-herd/events.js");
+  const sf = { name: "Super Fang", type: "normal", physical: true, power: 0, mul: 1 };
+  const r0 = newRaid(0, () => 0.5);
+  const r = { ...r0, boss: { ...r0.boss, dex: "143", alpha: false }, bulk: RAID_HP };
+  const full = raidHit(r, "20", "p1", "normal", 10, () => 0.5, { move: sf }).hit.dmg;
+  near(full, 0.5 / RAID_HP, "at full");
+  const half = raidHit({ ...r, hp: 0.4 }, "20", "p1", "normal", 10, () => 0.5, { move: sf }).hit.dmg;
+  near(half, 0.2 / RAID_HP, "at 0.4");
+  near(raidHit({ ...r, hp: 0.4 }, "20", "p1", "normal", 10, () => 0.5, { move: sf, working: true }).hit.dmg, half, "working: as it is");
+  // Low: the chip's floor.
+  near(raidHit({ ...r, hp: 0.02 }, "20", "p1", "normal", 10, () => 0.5, { move: sf }).hit.dmg, RAID_CHIP * RAID_HP / RAID_HP, "chip");
+});
+
+test("a mirror spar (one Pokémon as both): the AI reads its target's health, not its own", () => {
+  // Same object as A and B: a's Super Fang guess is of b's health; its foe's is of a's.
+  const X = { key: "20", moves: ["Super Fang", "Double-Edge"] };
+  const r = sparTurns(X, X, seeded(7), (m) => m, null, { rounds: 4, hp: { a: 1, b: 0.1 } });
+  assert.deepEqual(r, sparTurns(X, X, seeded(7), (m) => m, null, { rounds: 4, hp: { a: 1, b: 0.1 } }));
+  const src = String(sparTurns);
+  assert.ok(!src.includes("Y === side.a"), "the target by key, not by object");
+});
+
+test("Super Fang on a very bulky one just above 1 HP: never a knock-out, never below 1 HP", () => {
+  const max = maxHp("242"); // Blissey
+  for (const hpHp of [1.05, 1.2, 1.3, 1.5, 1.99]) {
+    const hp = hpHp / max;
+    const d = fixedDamage("Super Fang", "20", "242", hp);
+    assert.ok(hp - d >= 1 / max - 1e-12, `${hpHp} HP: leaves ${(hp - d) * max}`);
+    const b = hitBack({ dex: "242", hp }, { dex: "20" }, () => 0.5, 1, "normal", { name: "Super Fang", type: "normal", physical: true });
+    assert.ok(!b.fainted, `${hpHp} HP hitBack`);
+    assert.ok(!hitWild({ dex: "242", hp, trainer: true }, "20", () => 0.5, false, false, false, 1, "normal", { name: "Super Fang", type: "normal", physical: true }).fainted);
+  }
+  // At 1 HP: a knock-out.
+  assert.ok(hitBack({ dex: "242", hp: 1 / max }, { dex: "20" }, () => 0.5, 1, "normal", { name: "Super Fang", type: "normal", physical: true }).fainted);
+});
+
+test("a fixed move that misses on a Ghost: its effect said 0", () => {
+  const sf = { name: "Super Fang", type: "normal", physical: true };
+  const g = damage("20", "94", () => 0.5, { mul: 0, type: "normal", ...moveHow(sf) });
+  assert.equal(g.dmg, 0); assert.equal(g.eff, 0);
+  assert.equal(damage("20", "143", () => 0.5, { mul: 0, type: "normal", ...moveHow(sf) }).eff, 1);
+});
