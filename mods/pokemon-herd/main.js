@@ -73,7 +73,7 @@ import { forEachSafe, logOnce } from "./safe.js";
 import { layoutTags } from "./tags.js";
 import { releasePay, releasable, SORTS, sortBox, duplicates } from "./box.js";
 import { pickMove, movesetOf, learnableOf, chosenOf, MAX_MOVES, MOVES, TOP_MOVE, powerOf, missOf, PRIORITY, DRAIN, EXCLUSIVE, NO_REPEAT } from "./moves.js";
-import { MULTI_POWER } from "./more-moves.js";
+import { MULTI_POWER, FIXED_MOVES } from "./more-moves.js";
 import { SELF_STAGES as GEN_SELF, RECOIL as GEN_RECOIL, RECHARGE, CONFUSE } from "./move-stages.js";
 import { SIG_SELF, SIG_RECOIL } from "./sig-moves.js";
 import { FORM_ITEM_IDS, REGION_MAPS, KEPT_ITEMS } from "./form-items.js";
@@ -83,7 +83,7 @@ import { locks, contactStatus, rampageAfter, forcedMove, lostTurn, RAMPAGE, char
 import { RAID_REST, RAID_WORK, MAX_EGGS, EGG_MS, eggsOn, outbreakOfDay, outbreakAt, outbreakPick, outbreakPace, newRaid, loadRaid, raidPhase, laysEgg, raidHit, cooldownLeft, raidReward, bossPick, BOSS_SIZE, COUNTER_MS, BOSS_PUSH } from "./events.js";
 import { restSpot, roomAt, campSeats } from "./rest.js";
 import { typeOf, TYPE_ICON, TYPES, TYPE_COLOR, typeText, typeLabel } from "./types.js";
-import { statsFull, damage, moveHow, OWN_TAKE, hpRatio, effectOn, sixStats, gameDamage } from "./trainer.js"; // (damage, moveHow: a move's average damage, for picking as the games' trainers)
+import { statsFull, damage, moveHow, OWN_TAKE, hpRatio, effectOn, sixStats, gameDamage, isFixed } from "./trainer.js"; // (damage, moveHow: a move's average damage, for picking as the games' trainers)
 import { effortOf, speedOf, healthNow, healed, baitFor, AUTO_BAIT, withEvolved, hitWild, hitBack, typesOf, bestType, bestEffect, fighterKey, isFormKey, RED, OVERKILL, OVERKILL_GREEN, OWN_REST, ALPHA_SIZE, dayOf, LEGENDARY, BALLS, BAIT, LEGEND_THROWS, purse, PURSE_CHANCE, TIP, allowance, isLegendary, isLocked, wildPick, throwBall, ballFor, catchChance, natureOf, natureMul, caughtPick, loadDex, withSeen, withCaught, shinyUnlocked, dueGoals, nextGoal, goalText, dexByRegion, DEX_TOTAL, DEX_GOALS, trainerEntries, trainerKeys, openEntries, loadDaily, progress, taskText, taskPay, payText, recapText, BONUS, NATURES } from "./trainer.js";
 import { wrapRow, exitX, entryX, wrapOk, clearWalk } from "./wrap.js";
 import { sparTurns, withResult, recordOf, whoOf, NOTE_TEXT, STATUS_COLOR, SIDE_EFFECTS } from "./spar.js";
@@ -1132,6 +1132,8 @@ const CONDITION_SAY = {
   Assurance: "Twice as strong on one already hurt this turn", "Dragon Energy": "Weaker as its own health falls (150 × its share left)", "Crush Grip": "Weaker as the target's health falls (120 × its share left)",
   "False Swipe": "Never knocks it out: leaves a sliver", "Weather Ball": "In rain Water, in sun Fire, in snow Ice: power 100",
 };
+// Its power as shown: a fixed-damage one's "—", as the games (Super Fang).
+const powerText = (name) => (isFixed(name) ? "—" : String(powerOf(name)));
 function moveFacts(m, key) {
   const out = [];
   const pct = (x) => `${Math.round(x * 100)}%`;
@@ -1141,6 +1143,14 @@ function moveFacts(m, key) {
     return out;
   }
   const acc = 1 - missOf(m.name), pr = PRIORITY[m.name] ?? 0;
+  // Fixed damage (trainer.js fixedDamage): its own line; its type only for what it can't touch.
+  if (isFixed(m.name)) {
+    const what = FIXED_MOVES[m.name][2];
+    out.push(`${m.physical ? "Physical" : "Special"} · fixed damage · accuracy ${acc >= 1 ? "never misses" : pct(acc)}`);
+    out.push(what === "half" ? "Halves its current health (never knocks it out)" : what === 50 ? "Always 50 HP of damage (its level)" : `Always ${what} HP of damage`);
+    if ((MOVE_FLAGS[m.name] ?? "").includes("c")) out.push("Makes contact (abilities like Rough Skin, Static go by it)");
+    return out;
+  }
   out.push(`${m.physical ? "Physical" : "Special"} · power ${powerOf(m.name)}${MULTI_POWER[m.name] ? " (all its hits)" : ""} · accuracy ${acc >= 1 ? "never misses" : pct(acc)}${pr > 0 ? ` · priority +${pr} (moves first)` : pr < 0 ? ` · priority ${pr} (moves last)` : ""}`);
   const fl = MOVE_FLAGS[m.name] ?? "";
   const tags = [fl.includes("c") && "contact", fl.includes("p") && "punch", fl.includes("b") && "bite", fl.includes("s") && "sound", fl.includes("u") && "pulse"].filter(Boolean);
@@ -3619,7 +3629,7 @@ export default class PokemonHerd extends View {
     const set = movesetOf(k, slot ? chosenFor(p, k) : null);
     const chip = (m) => h_flex().h(17).px(5).gap(3).rounded(4).items_center().flex_none().bg(TYPE_COLOR[m.type])
       .child(div().text_size(7.5).font_bold().px(2).bg("#00000047").rounded(2).text_color("#ffffff").child(m.status ? "UP" : m.physical ? "PHY" : "SPE"))
-      .child(div().text_size(10).font_semibold().text_color(typeText(m.type)).child(`${m.name}${m.status ? "" : ` ${powerOf(m.name)}`}`));
+      .child(div().text_size(10).font_semibold().text_color(typeText(m.type)).child(`${m.name}${m.status ? "" : ` ${powerText(m.name)}`}`));
     return v_flex().w(340).gap(4).p(8).rounded(8).border_1().border_color(t.accent).bg(t.popover)
       .child(h_flex().gap(6).items_center().flex_wrap()
         .child(div().text_size(12).font_semibold().text_color(t.foreground).child(sparkled(`${p.shiny ? "✨ " : ""}${slot ? nameFor(p) : fullName(p.dex, p.form)}`)))
@@ -4527,8 +4537,8 @@ export default class PokemonHerd extends View {
         // Each move's average damage, a share of the other's health (as hitWild and hitBack reckon it).
         // STAB as it'll be: Protean's before its first move on any (it becomes it), then its new type's.
         const stabOn = (side, ty, t) => (side.typeAs ? t === side.typeAs : ty.includes(t) || PROTEAN.includes(side.ab));
-        const dmgOnWild = (m) => damage(ownKey, wildKey, avg, { ...(sw.typeAs ? { tt: [sw.typeAs] } : {}), mul: stabOn(so, ownTy, m.type) ? 1.5 : 1, type: m.type, ...moveHow({ ...m, power: m.power ?? powerOf(m.name) }), alphaAttacker: !!pk.alpha, alphaTarget: !!v.pick.alpha, ctx: { na: pk.nature, ea: effortOf(pk), ...(v.trainer ? { nb: v.pick.nature, eb: v.trainer.effort ?? TEAM_EFFORT } : {}) } }).dmg;
-        const dmgOnOwn = (m) => damage(wildKey, ownKey, avg, { ...(so.typeAs ? { tt: [so.typeAs] } : {}), mul: (stabOn(sw, wildTy, m.type) ? 1.5 : 1) * OWN_TAKE, type: m.type, ...moveHow({ ...m, power: m.power ?? powerOf(m.name) }), alphaAttacker: !!v.pick.alpha, alphaTarget: !!pk.alpha, ctx: { nb: pk.nature, ...(v.trainer ? { na: v.pick.nature, ea: v.trainer.effort ?? TEAM_EFFORT } : {}) } }).dmg;
+        const dmgOnWild = (m) => damage(ownKey, wildKey, avg, { ...(sw.typeAs ? { tt: [sw.typeAs] } : {}), mul: stabOn(so, ownTy, m.type) ? 1.5 : 1, type: m.type, ...moveHow({ ...m, power: m.power ?? powerOf(m.name) }), alphaAttacker: !!pk.alpha, alphaTarget: !!v.pick.alpha, targetHp: hp, ctx: { na: pk.nature, ea: effortOf(pk), ...(v.trainer ? { nb: v.pick.nature, eb: v.trainer.effort ?? TEAM_EFFORT } : {}) } }).dmg; // (targetHp: Super Fang's half, trainer.js fixedDamage)
+        const dmgOnOwn = (m) => damage(wildKey, ownKey, avg, { ...(so.typeAs ? { tt: [so.typeAs] } : {}), mul: (stabOn(sw, wildTy, m.type) ? 1.5 : 1) * OWN_TAKE, type: m.type, ...moveHow({ ...m, power: m.power ?? powerOf(m.name) }), alphaAttacker: !!v.pick.alpha, alphaTarget: !!pk.alpha, targetHp: ownHpNow, ctx: { nb: pk.nature, ...(v.trainer ? { na: v.pick.nature, ea: v.trainer.effort ?? TEAM_EFFORT } : {}) } }).dmg;
         // Its moves' power as it can tell now (abilities.js powerNow: Facade burned, Brine on one low;
         // moving first or after by Speed and priority, Avalanche hit first).
         const guessOwn = (m) => { const pr = PRIORITY[m.name] ?? 0, later = pr < 0 || (pr === 0 && spWild > spOwn); return { ...m, power: powerNow({ name: m.name, power: powerOf(m.name) }, { selfStatus: so.status ?? null, targetStatus: sw.status ?? null, selfHp: so.hp ?? 1, targetHp: hp, selfItem: heldItem(so), targetItem: heldItem(sw), first: !later, hurt: later }) }; };
@@ -4552,7 +4562,7 @@ export default class PokemonHerd extends View {
         // one on one that resists it. (Its pick and its use, the newcomer's: power, type, ability.)
         if (prevIn?.pick && v.trainer) {
           const pp = prevIn.pick, pkKey = prevIn.key, pSide = prevIn.side ?? newSide("", 1);
-          const dmgOnPrev = (m) => damage(wildKey, pkKey, avg, { mul: (wildTy.includes(m.type) ? 1.5 : 1) * OWN_TAKE, type: m.type, ...moveHow({ ...m, power: powerOf(m.name) }), alphaAttacker: !!v.pick.alpha, alphaTarget: !!pp.alpha, ctx: { nb: pp.nature, na: v.pick.nature, ea: v.trainer.effort ?? TEAM_EFFORT } }).dmg;
+          const dmgOnPrev = (m) => damage(wildKey, pkKey, avg, { mul: (wildTy.includes(m.type) ? 1.5 : 1) * OWN_TAKE, type: m.type, ...moveHow({ ...m, power: powerOf(m.name) }), alphaAttacker: !!v.pick.alpha, alphaTarget: !!pp.alpha, targetHp: pSide.hp ?? 1, ctx: { nb: pp.nature, na: v.pick.nature, ea: v.trainer.effort ?? TEAM_EFFORT } }).dmg;
           const meant = moveAt(wildKey, pkKey, pSide, { targetSize: pp.size, weather, lock: lockOf(sw), force: forcedMove(sw), last: sw.last, moves: v.pick.moves, immune: (m) => knownImmune(pSide, m, slotsOf(pp.dex, pp.form)),
             ai: true, dmgOf: dmgOnPrev, targetHp: pSide.hp ?? 1, slower: speedOf(pkKey, { nature: pp.nature, effort: effortOf(pp) }) > spWild, threatened: false, stages: sw.st, selfHp: hp, first: !sw.turns, targetStatus: pSide.status, foeBest: 0 });
           wm = meant.struggle ? meant : this.boosted(pickMove(wildKey, ownKey, Math.random, { targetSize: pk.size, weather, moves: [meant.base ?? meant.name], meant: true, force: forcedMove(sw) }));
@@ -7762,7 +7772,7 @@ export default class PokemonHerd extends View {
     const current = () => { const live = savedPicks()[slot]; return live ? movesFor(live, k).map((x) => x.name) : names; };
     const toggle = (name) => { const cur = current(); const on = cur.includes(name); save(on ? (cur.length > 1 ? cur.filter((n) => n !== name) : cur) : cur.length < MAX_MOVES ? [...cur, name] : cur); };
     const st = statsFull(k), phys = st[1] >= st[3], ownTypes = typesOf(k);
-    const isGood = (m) => !m.status && m.physical === phys && ownTypes.includes(m.type);
+    const isGood = (m) => !m.status && !m.fixed && m.physical === phys && ownTypes.includes(m.type); // (fixed damage, Super Fang: its type and side count for nothing)
     const accOf = (m) => (m.status ? "—" : missOf(m.name) <= 0 ? "100%" : `${Math.round((1 - missOf(m.name)) * 100)}%`);
     const kindBadge = (m) => div().px(3).h(13).rounded(3).flex().items_center().flex_none().bg("#00000047").text_size(8.5).font_bold().text_color("#ffffff").child(m.status ? "UP" : m.physical ? "PHY" : "SPE");
     const typeBadge = (ty) => div().flex_none().h(15).px(5).rounded(4).flex().items_center().bg(TYPE_COLOR[ty]).text_size(9.5).font_bold().text_color(typeText(ty)).child(typeLabel(ty));
@@ -7776,7 +7786,7 @@ export default class PokemonHerd extends View {
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(h_flex().gap(5).items_center().min_w(0).child(kindBadge(m)).child(this.hoversMove(div().id(`mslot-n-${editId}-${i}`).min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(m.name), editId, m, k)))
         .child(h_flex().gap(6).items_center().child(typeBadge(m.type))
-          .child(div().text_size(10.5).text_color(t.muted).child(m.status ? m.stages.map(([s2, n]) => `${s2}${n > 0 ? "+" : ""}${n}`).join(" ") : `${powerOf(m.name)} · ${accOf(m)}${ownTypes.includes(m.type) ? " · ×1.5" : ""}`))))
+          .child(div().text_size(10.5).text_color(t.muted).child(m.status ? m.stages.map(([s2, n]) => `${s2}${n > 0 ? "+" : ""}${n}`).join(" ") : `${powerText(m.name)} · ${accOf(m)}${ownTypes.includes(m.type) ? " · ×1.5" : ""}`))))
       .when(!!slot && set.length > 1, (el) => el.child(div().id(`mslot-x-${editId}-${i}`).size(20).rounded(4).flex().items_center().justify_center().flex_none()
         .text_size(11).text_color(t.muted).cursor_pointer().hover((st2) => st2.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { save(current().filter((n) => n !== m.name)); cx.notify(); }).child("✕")))
@@ -7795,7 +7805,7 @@ export default class PokemonHerd extends View {
     const fchip = (id, label, on, click, bg = null) => div().id(id).h(20).px(7).rounded(4).flex().items_center().flex_none().text_size(10.5).font_semibold().cursor_pointer()
       .border_1().border_color(on ? t.foreground : "#00000000").bg(bg ?? (on ? t.selected : t.raised)).text_color(bg ? typeText(Object.keys(TYPE_COLOR).find((x) => TYPE_COLOR[x] === bg) ?? "normal") : t.foreground).opacity(on || !bg ? 1 : 0.7)
       .on_click((_e, cx) => { click(); cx.notify(); }).child(label);
-    const sigs = [...new Set(set.filter((m) => !m.status && !m.exclusive).map((m) => TOP_MOVE[m.type]).filter((n) => n && !names.includes(n)))];
+    const sigs = [...new Set(set.filter((m) => !m.status && !m.exclusive && !m.fixed).map((m) => TOP_MOVE[m.type]).filter((n) => n && !names.includes(n)))];
     const row = (m, i) => {
       const on = names.includes(m.name);
       return h_flex().id(`lrn-${editId}-${i}`).h(26).gap(8).px(8).rounded(6).items_center().cursor_pointer()
@@ -7805,7 +7815,7 @@ export default class PokemonHerd extends View {
         .child(h_flex().w(62).flex_none().child(typeBadge(m.type)))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.foreground).font_weight(isGood(m) ? 600 : 400).child(`${m.name}${isGood(m) ? " ★" : ""}`))
         .child(h_flex().w(34).flex_none().child(kindBadge(m)))
-        .child(div().w(34).flex_none().text_size(11.5).text_color(t.muted).text_right().child(m.status ? "—" : String(powerOf(m.name))))
+        .child(div().w(34).flex_none().text_size(11.5).text_color(t.muted).text_right().child(m.status ? "—" : powerText(m.name)))
         .child(div().w(42).flex_none().text_size(11.5).text_color(t.muted).text_right().child(accOf(m)))
         .map((el) => this.hoversMove(el, editId, m, k));
     };
@@ -7843,7 +7853,7 @@ export default class PokemonHerd extends View {
       .when(good && !m.sig && !m.exclusive, (el) => el.border_1().border_color("#7dffa0"))
       .child(kind(m))
       .child(div().text_size(10.5).font_semibold().text_color(typeText(m.type)).child(m.name))
-      .child(div().text_size(9).text_color(typeText(m.type)).opacity(0.75).child(String(powerOf(m.name))));
+      .child(div().text_size(9).text_color(typeText(m.type)).opacity(0.75).child(powerText(m.name)));
     const pill = (id, label, click) => div().id(id).h(18).px(7).rounded(4).flex().items_center().flex_none().text_size(10.5).border_1()
       .border_color(t.border).text_color(t.foreground).cursor_pointer().hover((st) => st.bg(t.hover)).on_click((_e, cx) => { click(); cx.notify(); }).child(label);
     // One form's row: its four (chosen or its own), Change → every move it can learn.
@@ -7853,7 +7863,7 @@ export default class PokemonHerd extends View {
       const set = movesFor(e, k);
       const own = mega === null ? e.moves : e.megaMoves?.[megaSlot(mega)];
       const chosen = !!chosenOf(k, own);
-      const sigs = [...new Set(set.filter((m) => !m.sig).map((m) => TOP_MOVE[m.type]).filter((n) => n && !set.some((m) => m.name === n)))]; // (what they rise to, 1 in 8)
+      const sigs = [...new Set(set.filter((m) => !m.sig && !m.fixed).map((m) => TOP_MOVE[m.type]).filter((n) => n && !set.some((m) => m.name === n)))]; // (what they rise to, 1 in 8)
       const editId = `${slot}|${mega === null ? "base" : `mega${mega}`}`; // (Gallade's one Mega is kind "": never the same as it as it is)
       const editing = !!slot && this.editingMoves === editId;
       const save = (moves) => {
@@ -7874,7 +7884,7 @@ export default class PokemonHerd extends View {
       const st = statsFull(k), physicalSide = st[1] >= st[3];
       const sideText = `${physicalSide ? "Physical" : "Special"} side: ${physicalSide ? `Atk ${st[1]} · Sp. Atk ${st[3]}` : `Sp. Atk ${st[3]} · Atk ${st[1]}`}`;
       const ownTypes = new Set(typesOf(k));
-      const isGood = (m) => m.physical === physicalSide && ownTypes.has(m.type);
+      const isGood = (m) => !m.fixed && m.physical === physicalSide && ownTypes.has(m.type);
       const row = h_flex().gap(4).flex_wrap().items_center()
         .child(div().text_size(11).text_color(t.muted).mr(2).child(label))
         .children(set.map((m, i) => div().id(`mvi-${editId}-${i}`).child(chip(m)).map((el) => this.hoversMove(el, editId, m, k))))

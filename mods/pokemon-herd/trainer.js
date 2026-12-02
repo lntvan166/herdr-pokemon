@@ -5,6 +5,7 @@ import { EVOLVES_FROM } from "./species.js";
 import { BASE, FORM_BASE, STATS } from "./base-stats.js";
 import { CAPTURE } from "./capture.js";
 import { typeOf, TYPES } from "./types.js";
+import { FIXED_MOVES } from "./more-moves.js";
 
 // ---- legendary and mythical Pokémon ------------------------------------------------
 // They don't come to new agents, nor can they be chosen in the picker, until one is caught.
@@ -187,7 +188,7 @@ export const NATURE_STATS = { hasty: [5, 2], brave: [1, 5], jolly: [5, 3], calm:
 const natureK = (nature, i) => { const n = NATURE_STATS[nature]; return n?.[0] === i ? 1.1 : n?.[1] === i ? 0.9 : 1; };
 // A stat at level 50 (its base; ×nature, ×effort), and HP.
 const statAt = (b, k = 1) => Math.floor((Math.floor(((2 * b + 31) * LEVEL) / 100) + 5) * k);
-const hpAt = (b) => Math.floor(((2 * b + 31) * LEVEL) / 100) + LEVEL + 10;
+export const hpAt = (b) => Math.floor(((2 * b + 31) * LEVEL) / 100) + LEVEL + 10;
 // One's HP over another's (fighter keys): a share of the one's health as a share of the other's
 // (recoil: what it dealt, a share of its target's, comes back as a share of its own).
 export const hpRatio = (a, b) => hpAt(statsFull(a)[0] ?? 70) / hpAt(statsFull(b)[0] ?? 70);
@@ -212,7 +213,31 @@ export function gameDamage(attacker, target, power, physical, eff, roll, ctx = {
   const base = Math.floor(Math.floor((Math.floor((2 * LEVEL) / 5 + 2) * power * A) / D) / 50) + 2;
   return (base * eff * (0.85 + 0.15 * roll) * DAMAGE_SCALE) / hpAt(d[0]);
 }
+// A fixed-damage move's share of the target's health (more-moves.js FIXED_MOVES), as the games:
+// Super Fang, Ruination, Nature's Madness half its current HP (`targetHp`, 0..1; at least 1 HP, so
+// never a knock-out above 1 HP); Seismic Toss, Night Shade its user's level (50 HP); Dragon Rage
+// 40 HP; Sonic Boom 20 HP, each over the target's max HP at level 50. Its type, STAB, stats, a
+// critical hit, an Alpha's or a Mega's ×, items and abilities change nothing; a type it can't
+// touch (Super Fang on a Ghost, Night Shade on a Normal type) nothing at all. `how.type`: the type
+// it hits as, if not its own (Pixilate…); `how.types`: the target's types now (Protean's).
+// null: not a fixed-damage move.
+export const isFixed = (name) => Object.hasOwn(FIXED_MOVES, name ?? "");
+export function fixedDamage(name, attacker, target, targetHp = 1, how = {}) {
+  if (!isFixed(name)) return null;
+  const [type, , what] = FIXED_MOVES[name];
+  if (effectOnTypes(how.type ?? type, how.types ?? typesOf(target)) === 0) return 0;
+  const max = hpAt(statsFull(target)[0] ?? 70), cur = Math.max(0, Math.min(1, Number.isFinite(targetHp) ? targetHp : 1)) * max;
+  return (what === "half" ? Math.max(1, cur / 2) : what) / max;
+}
 export function damage(attacker, target, rnd = Math.random, how = {}) {
+  // A fixed-damage move (how.fixed, moveHow): its share as it is (fixedDamage; `how.targetHp` its
+  // health now), nothing on a miss or one its ability makes nothing of (how.mul 0). `fixed`: so the
+  // callers leave out what they'd multiply a hit by (a spar's SPAR_HIT, its stages, a Mega's ×).
+  if (isFixed(how.fixed)) {
+    const share = how.mul === 0 ? 0 : fixedDamage(how.fixed, attacker, target, how.targetHp ?? 1, { type: how.type ?? FIXED_MOVES[how.fixed][0], ...(how.ctx?.tt ? { types: how.ctx.tt } : {}) });
+    const e = share > 0 || how.mul === 0 ? 1 : 0;
+    return { dmg: share, eff: e, text: EFFECT[e].text, fixed: true };
+  }
   const eff = how.type ? (how.ctx?.tt ? effectOnTypes(how.type, how.ctx.tt) : effectOn(how.type, target)) : bestEffect(attacker, target); // (ctx.tt: the types it has now, Protean's)
   const physical = how.physical ?? isPhysicalKey(attacker);
   const dmg = gameDamage(attacker, target, how.power ?? 80, physical, eff, rnd(), how.ctx) * (how.alphaAttacker ? 1.3 : 1) * (how.alphaTarget ? 0.8 : 1)
@@ -221,7 +246,8 @@ export function damage(attacker, target, rnd = Math.random, how = {}) {
 }
 
 // A move's power and side for damage(), if it has them.
-export const moveHow = (m) => ({ ...(Number.isFinite(m?.power) ? { power: m.power } : {}), ...(typeof m?.physical === "boolean" ? { physical: m.physical } : {}) });
+// (A fixed-damage one, `fixed`: its name, damage's own reckoning.)
+export const moveHow = (m) => ({ ...(Number.isFinite(m?.power) ? { power: m.power } : {}), ...(typeof m?.physical === "boolean" ? { physical: m.physical } : {}), ...(isFixed(m?.name) ? { fixed: m.name } : {}) });
 export const RED = 0.2; // its bar turns red, blinking: the next hit may be too much
 // A hit that takes it to 0 knocks it out only when it's this much more than its health: ×2 while
 // it's above the red, ×1.5 in the red (simulated: stopping in the red, ~8% knocked out anyway; one
@@ -238,9 +264,9 @@ export const SHADOW_SHARE = 1 / 3, SHADOW_HIT = 1.2, SHADOW_TAKE = 1.2;
 // `ctx`: natures and efforts (gameDamage).
 export function hitWild(wild, attacker, rnd = Math.random, alpha = false, mega = false, shadow = false, mul = 1, type = null, move = null, ctx = undefined) {
   const hp = Number.isFinite(wild.hp) ? wild.hp : 1;
-  const hit = damage(attacker, wild.dex, rnd, { alphaAttacker: alpha, alphaTarget: !!wild.alpha, shadowAttacker: shadow, shadowTarget: !!wild.shadow, mul, ...(type ? { type } : {}), ...moveHow(move), ctx });
+  const hit = damage(attacker, wild.dex, rnd, { alphaAttacker: alpha, alphaTarget: !!wild.alpha, shadowAttacker: shadow, shadowTarget: !!wild.shadow, mul, ...(type ? { type } : {}), ...moveHow(move), ctx, targetHp: hp });
   const { eff, text } = hit;
-  const dmg = hit.dmg * (mega ? MEGA_HIT : 1);
+  const dmg = hit.dmg * (mega && !hit.fixed ? MEGA_HIT : 1); // (fixed damage: as it is)
   const strong = eff > 1;
   // A hit that would take it to 0 but isn't much more than it has left (under OVERKILL × its
   // health): it hangs on with a sliver. Much more (30% left, a 100% hit): it faints.
@@ -263,9 +289,9 @@ export const healed = (at, now, frozenFrom = null) => Math.max(0, (frozenFrom !=
 export const healthNow = (rec, now, frozenFrom = null) => (!rec ? 1 : now < (rec.rest ?? 0) ? null : Math.min(1, (rec.hp ?? 1) + healed(rec.at ?? now, now, frozenFrom) / OWN_REST));
 export function hitBack(own, wild, rnd = Math.random, mul = 1, type = null, move = null, ctx = undefined) {
   const hp = Number.isFinite(own.hp) ? own.hp : 1;
-  const hit = damage(wild.dex, own.dex, rnd, { alphaTarget: !!own.alpha, shadowAttacker: !!wild.shadow, shadowTarget: !!own.shadow, mul, ...(type ? { type } : {}), ...moveHow(move), ctx });
+  const hit = damage(wild.dex, own.dex, rnd, { alphaTarget: !!own.alpha, shadowAttacker: !!wild.shadow, shadowTarget: !!own.shadow, mul, ...(type ? { type } : {}), ...moveHow(move), ctx, targetHp: hp });
   const { eff, text } = hit;
-  const dmg = hit.dmg * (wild.alpha ? WILD_ALPHA_HIT : 1) * OWN_TAKE * (1 - 0.02 * Math.min(5, own.hearts ?? 0)) * (own.mega ? MEGA_TAKE : 1);
+  const dmg = hit.fixed ? hit.dmg : hit.dmg * (wild.alpha ? WILD_ALPHA_HIT : 1) * OWN_TAKE * (1 - 0.02 * Math.min(5, own.hearts ?? 0)) * (own.mega ? MEGA_TAKE : 1);
   const left = Math.max(0, hp - dmg);
   return { hp: left, dmg, eff, text, fainted: left <= 0.001 };
 }

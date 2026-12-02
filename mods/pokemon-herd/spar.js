@@ -99,7 +99,8 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = n
     // (One its target's ability makes nothing of, Levitate…, picked again: twice at most.)
     // (As the games' trainers: a move that knocks the other out now; a quick one first when slower.)
     const by = (to) => (to === "a" ? "b" : "a");
-    const dmgOf = (X, Y) => (m) => damage(X.key, Y.key, () => 0.5, { mul: typesOfKey(X.key).includes(m.type) ? 1.5 : 1, type: m.type, ...moveHow({ ...m, power: m.power ?? powerOf(m.name) }), ctx: { na: X.nature, nb: Y.nature, ea: X.effort, eb: Y.effort } }).dmg * SPAR_HIT;
+    // (A fixed-damage one, Super Fang: its share as it is, of the other's health now: trainer.js fixedDamage.)
+    const dmgOf = (X, Y) => (m) => { const to = Y === side.a ? "a" : "b", d = damage(X.key, Y.key, () => 0.5, { mul: typesOfKey(X.key).includes(m.type) ? 1.5 : 1, type: m.type, ...moveHow({ ...m, power: m.power ?? powerOf(m.name) }), targetHp: hp[to], ctx: { na: X.nature, nb: Y.nature, ea: X.effort, eb: Y.effort } }); return d.fixed ? d.dmg : d.dmg * SPAR_HIT; };
     // Its moves' power as it can tell now (abilities.js powerNow: Facade burned, Brine on one low; moving
     // first or after by Speed and priority, Avalanche and the like hit first).
     const guess = (to, m) => { const me = by(to), pr = PRIORITY[m.name] ?? 0, later = pr < 0 || (pr === 0 && speed(to) > speed(me));
@@ -189,10 +190,10 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = n
       const move = { ...move0, type: r.type, miss: r.miss, crit: r.crit };
       if (move.name === "Plasma Fists" && !move.miss) ionDeluge = true;
       const d = damage(att.key, def.key, rnd, { mul: r.mul, type: move.type, alphaAttacker: !!att.alpha, alphaTarget: !!def.alpha, shadowAttacker: !!att.shadow, shadowTarget: !!def.shadow,
-        ...moveHow(move), ctx: { na: att.nature, nb: def.nature, ea: att.effort, eb: def.effort, ...(ab[to].typeAs ? { tt: [ab[to].typeAs] } : {}) } }); // (Protean: hit as the type it became)
+        ...moveHow(move), targetHp: hp[to], ctx: { na: att.nature, nb: def.nature, ea: att.effort, eb: def.effort, ...(ab[to].typeAs ? { tt: [ab[to].typeAs] } : {}) } }); // (Protean: hit as the type it became)
       // Stat stages: its attacking stat's, the other's defending stat's; a burn halves its physical moves.
       const stage = (move.physical ? me.stage.atk ?? 1 : me.stage.spa ?? 1) / (move.physical ? st[to].stage.def ?? 1 : st[to].stage.spd ?? 1);
-      const dmg = move.miss ? 0 : d.dmg * SPAR_HIT * stage * (me.status === "brn" && move.physical && move.name !== "Facade" ? 0.5 : 1); // (Facade: not halved)
+      const dmg = move.miss ? 0 : d.fixed ? d.dmg : d.dmg * SPAR_HIT * stage * (me.status === "brn" && move.physical && move.name !== "Facade" ? 0.5 : 1); // (Facade: not halved; fixed damage, Super Fang: as it is)
       const dealt = Math.min(hp[to], dmg);
       const before = hp[to];
       hp[to] = Math.max(0, hp[to] - dmg);
