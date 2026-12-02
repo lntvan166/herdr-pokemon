@@ -5,7 +5,7 @@
 // minutes of work, not jobs: a message to an agent counts as a job, so jobs could be spammed. Pure.
 import { WALKABLE, evolutionsOf, hasShiny } from "./dex.js";
 import { EVOLVES_FROM } from "./species.js";
-import { isLegendary, damage, dayOf, bestType, moveHow } from "./trainer.js";
+import { isLegendary, damage, dayOf, bestType, moveHow, isOhko } from "./trainer.js";
 import { pickMove } from "./moves.js";
 
 // ---- Mass Outbreak ------------------------------------------------------------------------
@@ -134,7 +134,9 @@ export function raidHit(r, key, pane, type, now, rnd = Math.random, how = {}) {
   const bulk = Number.isFinite(how.agents) ? bulkFor(how.agents) : r.bulk ?? RAID_HP;
   // (A fixed-damage one, Super Fang: half of what it has left, `targetHp` its health share now, so it
   // fades as the boss weakens; fixed is fixed: no working ×.)
-  const dmg = how.move?.miss ? 0 : Math.max(RAID_CHIP * RAID_HP, d.dmg * (how.working && !d.fixed ? WORKING_HIT : 1)) / bulk;
+  // (A one-hit KO, Fissure: a boss takes none of it, as the games' raid bosses: the chip alone. The
+  // moves with a rule of their own, Fake Out, Explosion, Fly, hit here as plain moves: a raid is one blow.)
+  const dmg = how.move?.miss ? 0 : Math.max(RAID_CHIP * RAID_HP, (isOhko(how.move?.name) ? 0 : d.dmg) * (how.working && !d.fixed ? WORKING_HIT : 1)) / bulk;
   const hp = Math.max(0, r.hp - dmg);
   const bm = pickMove(r.boss.dex, key, rnd, { weather: how.weather }); // the boss's answer: its move (never a dash: it stands)
   const b = damage(r.boss.dex, key, rnd, { alphaAttacker: !!r.boss.alpha, alphaTarget: !!how.alpha, shadowTarget: !!how.shadow, mul: bm.mul, type: bm.type, ...moveHow(bm), ctx: { nb: how.nature } });

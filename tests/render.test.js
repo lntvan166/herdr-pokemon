@@ -2636,3 +2636,31 @@ test("a wild fight: a Choice Scarf locks yours in Spore when Spore is its first 
   assert.equal(st.visitor.fight?.ownMove?.name, "Spore");
   assert.equal(st.visitor.abil?.o?.locked, "Spore", "locked in Spore");
 });
+
+// The moves with a rule of their own (abilities.js moveFails, SELF_KO) in a wild fight, as in spars:
+// Dream Eater on one awake fails, no blow; Explosion knocks its own user out, hit or miss.
+const wildOnce = (dex, moves, wild) => {
+  seed();
+  setPanes({ ...H.store.get(ids.MOD).panes, p1: { dex, jobs: 1, mega: "off", moves, abil: 0 } });
+  const st = view({ rows: 1, scale: 0.75 });
+  st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+  const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+  const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+  st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+  st.tick(cx);
+  const now = Date.now();
+  st.visitor = { id: `w${dex}`, pick: { dex: wild, hp: 0.8, abil: 0 }, dir: "l", row: 0, from: 800, to: -40, start: now - 2000, dur: 60000, x: 800, purse: 0, gift: "none", giftAt: now - 9000 };
+  Object.assign(st.mons.t1, { x: 760, moving: false, react: null, restUntil: 0, battleUntil: 0, sparNotes: [] });
+  st.dropAt = { addr: "t1", dizzy: false };
+  st.tick(cx);
+  return st.visitor;
+};
+test("a wild fight: Dream Eater on one awake fails; Explosion knocks out its own user", () => {
+  const de = wildOnce(94, ["Dream Eater"], 25);
+  assert.equal(de.fight?.ownMove?.name, "Dream Eater");
+  assert.equal(de.fight.text, "But it failed!");
+  assert.equal(de.fight.dmg, 0);
+  const ex = wildOnce(74, ["Explosion"], 16);
+  assert.equal(ex.fight?.ownMove?.name, "Explosion");
+  assert.ok(ex.fight.ownRecoil?.fainted, "it fainted");
+});

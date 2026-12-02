@@ -243,6 +243,14 @@ export function duel(a, b, A, B, now, fight, at = null) {
       leftNotes();
       continue;
     }
+    // A move that failed (Fake Out past its first turn, Dream Eater on one awake: spar.js `failed`):
+    // a shudder and the games' words ("But it failed!"), no blow.
+    if (tn.move.failed) {
+      seq[k].push({ at: t, until: t + NOTE_MS, anim: reactionAnim("startle", S.has), note: ["fail", tn.move.failed] });
+      t += NOTE_MS + 200;
+      leftNotes();
+      continue;
+    }
     // A setup move (Swords Dance): it gathers power, and its stages rise over it; no blow.
     if (tn.move.status) {
       const sa = reactionAnim("special", S.has) ?? reactionAnim("spar", S.has);

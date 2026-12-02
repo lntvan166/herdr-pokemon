@@ -16,6 +16,7 @@ import { SELF_STAGES as GEN_SELF, RECOIL as GEN_RECOIL } from "./move-stages.js"
 import { SIG_SELF, SIG_RECOIL } from "./sig-moves.js";
 const SELF_STAGES = { ...GEN_SELF, ...SIG_SELF }, RECOIL = { ...GEN_RECOIL, ...SIG_RECOIL }; // (and the newer signature moves')
 import { MEGA_ABILITIES, FORM_ABILITIES } from "./mega-abilities.js";
+import { FIXED_MOVES } from "./more-moves.js";
 import { SPECIES_ABILITIES, ABILITY_KEYS, ABILITY_NAMES, ABILITY_TEXTS, MOVE_FLAGS } from "./ability-data.js";
 
 const INDEX = new Map(ABILITY_KEYS.map((k, i) => [k, i]));
@@ -223,6 +224,8 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   // Protean, Libero: its type changes as it moves, before the move lands or misses (once a time in).
   if ((att.ab === "protean" || att.ab === "libero") && !att.typeAs) { att.typeAs = type; said.att.push(`${att.ab}:${type}`); }
   if (miss) return { mul: 0, type, miss, crit, heal: 0, said };
+  // A one-hit KO (Fissure, Sheer Cold): Sturdy makes nothing of it, as the games'.
+  if (OHKO.has(move.name) && def.ab === "sturdy") { said.def.push("sturdy"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
   // Immune: nothing, and what its ability takes from it.
   const im = IMMUNE[def.ab];
   if (im && im.type === type) {
@@ -316,7 +319,12 @@ export const CRASH = new Set(["Jump Kick", "High Jump Kick", "Axe Kick", "Superc
 // Items too (`def`: the target's side): Life Orb a tenth of its health each hit it lands, Rocky
 // Helmet a sixth of the attacker's for a move that touches it, Shell Bell an eighth of what it dealt
 // back (a negative hurt). `hurt` all together; `said` the abilities' and items' keys.
-export const HALF_COST = new Set(["Chloroblast"]);
+export const HALF_COST = new Set(["Chloroblast", "Steel Beam", "Mind Blown"]);
+// Self-KO (Explosion, Self-Destruct, Misty Explosion): its user faints after its blow, hit or miss,
+// as the games' (Magic Guard no help; Damp stops it before: moveFails).
+export const SELF_KO = new Set(["Explosion", "Self-Destruct", "Misty Explosion"]);
+// One-hit KOs (more-moves.js FIXED_MOVES "ohko": Fissure, Guillotine, Horn Drill, Sheer Cold).
+export const OHKO = new Set(Object.keys(FIXED_MOVES).filter((n) => FIXED_MOVES[n][2] === "ohko"));
 export function selfHurt(att, move, r, dealt, ratio = 1, def = null) {
   const out = { hurt: 0, word: "", said: [] };
   const words = [];
@@ -331,6 +339,7 @@ export function selfHurt(att, move, r, dealt, ratio = 1, def = null) {
   }
   // Chloroblast: half its health, as it fires (Magic Guard spares it).
   if (!move.risen && HALF_COST.has(move.name) && !guard) { out.hurt += 0.5; words.push("It lost half its health!"); }
+  if (!move.risen && SELF_KO.has(move.name)) { out.hurt += 1; words.push("It fainted!"); }
   if (landed && move.name === "Struggle" && !guard) { out.hurt += 0.25; words.push("Recoil!"); } // (a quarter of its health: Rock Head no help)
   if (landed && att.item === "life-orb" && !guard && !(att.ab === "sheer-force" && flag(move, "e"))) { out.hurt += 0.1; out.said.push("life-orb"); } // (Sheer Force: no Life Orb cost on a move it powers)
   if (landed && def?.item === "rocky-helmet" && flag(move, "c") && !guard) { out.hurt += 1 / 6; out.said.push("rocky-helmet"); }
@@ -389,24 +398,71 @@ export function rampageAfter(side, move, landed, rnd = Math.random) {
 // while charging (`vanish`: moves miss it, as the games' semi-invulnerable turn; No Guard still
 // hits). A turn lost on the hit's turn: the charge is gone (lostTurn). None risen to it (a gift).
 // `side.charging`: the move it's charging.
+// Skull Bash, Meteor Beam, Electro Shot: a stage up as it charges (`boost`); Solar Blade at once in
+// the sun, Electro Shot in rain (`rain`: its boost all the same). Fly, Dig, Dive, Bounce out of reach
+// too; a few moves still reach them, as the games' (REACH: Earthquake one underground, Surf one
+// underwater, Thunder, Hurricane, Gust one in the sky; not twice as strong here).
 export const CHARGE = {
   "Solar Beam": { say: "It took in sunlight!", sun: true },
+  "Solar Blade": { say: "It took in sunlight!", sun: true },
+  "Sky Attack": { say: "It became cloaked in a harsh light!" },
+  "Razor Wind": { say: "It whipped up a whirlwind!" },
+  "Skull Bash": { say: "It tucked in its head! Def↑", boost: [["def", 1]] },
+  "Meteor Beam": { say: "It's overflowing with space power! SpA↑", boost: [["spa", 1]] },
+  "Electro Shot": { say: "It absorbed electricity! SpA↑", boost: [["spa", 1]], rain: true },
+  "Fly": { say: "It flew up high!", vanish: true },
+  "Bounce": { say: "It sprang up!", vanish: true },
+  "Dig": { say: "It burrowed under the ground!", vanish: true },
+  "Dive": { say: "It hid underwater!", vanish: true },
   "Shadow Force": { say: "It vanished instantly!", vanish: true },
   "Phantom Force": { say: "It vanished instantly!", vanish: true },
   "Freeze Shock": { say: "Cloaked in a freezing light!" },
   "Ice Burn": { say: "Cloaked in freezing air!" },
 };
-export const charges = (name, weather = null) => !!CHARGE[name] && !(CHARGE[name].sun && weather === "sunny");
+const RAINY = new Set(["rain", "storm"]);
+export const charges = (name, weather = null) => !!CHARGE[name] && !(CHARGE[name].sun && weather === "sunny") && !(CHARGE[name].rain && RAINY.has(weather));
 // Its turn with `move` (a damaging one): true when it spends it charging (the hit next turn).
+// (Its stage up as it charges, `boost`: on `side.st`, as a setup move's.)
 export function chargeTurn(side, move, weather = null) {
   if (side.charging === move?.name) { side.charging = null; return false; }
   side.charging = null;
-  if (move?.risen || !charges(move?.name, weather)) return false;
+  if (move?.risen || !CHARGE[move?.name]) return false;
+  const boost = () => { for (const [s2, n] of CHARGE[move.name].boost ?? []) if (side.st) stageBy(side, s2, n, []); };
+  if (!charges(move.name, weather)) { boost(); return false; } // (Electro Shot in rain: boosted, at once)
+  boost();
   side.charging = move.name;
   return true;
 }
-// Out of reach this turn (Shadow Force charging): the other's move misses it.
-export const vanished = (side) => !!CHARGE[side?.charging]?.vanish;
+// Out of reach this turn (Shadow Force charging): the other's move misses it, unless it's one that
+// reaches it there (`move`: REACH).
+export const REACH = { Dig: ["Earthquake", "Magnitude", "Fissure"], Dive: ["Surf", "Whirlpool"], Fly: ["Thunder", "Hurricane", "Gust", "Twister", "Sky Uppercut", "Smack Down", "Thousand Arrows"] };
+REACH.Bounce = REACH.Fly;
+export const vanished = (side, move = null) => !!CHARGE[side?.charging]?.vanish && !REACH[side.charging]?.includes(move?.name);
+// Moves that fail as the games' do (more-moves.js ODD_MOVES), and why ("" none): Fake Out and First
+// Impression past its first turn out, Focus Punch once it's been hurt this turn, Dream Eater on one
+// awake, Snore unless asleep, Last Resort till its other moves have all been used, Burn Up and Double
+// Shock once it's lost that type, Poltergeist on one holding nothing, Synchronoise on one sharing no
+// type, Explosion and Mind Blown with Damp on the field. `c`: { firstTurn, hurt, targetStatus,
+// selfStatus, targetItem, used (its moves used this battle), known (its moves' names), selfTypes,
+// targetTypes (as they are now: typesNow), damp }. (Unknown, it doesn't fail.)
+export const LOSES_TYPE = { "Burn Up": "fire", "Double Shock": "electric" };
+export function moveFails(move, c = {}) {
+  const n = move?.name;
+  if ((n === "Fake Out" || n === "First Impression") && c.firstTurn === false) return "first";
+  if (n === "Focus Punch" && c.hurt) return "focus";
+  if (n === "Dream Eater" && c.targetStatus !== undefined && c.targetStatus !== "slp") return "awake";
+  if (n === "Snore" && c.selfStatus !== undefined && c.selfStatus !== "slp") return "snore";
+  if (n === "Last Resort" && c.known) { const others = c.known.filter((x) => x !== n); if (!others.length || others.some((x) => !(c.used ?? []).includes(x))) return "resort"; }
+  if (LOSES_TYPE[n] && c.selfTypes && !c.selfTypes.includes(LOSES_TYPE[n])) return "type";
+  if (n === "Poltergeist" && c.targetItem !== undefined && !c.targetItem) return "item";
+  if (n === "Synchronoise" && c.selfTypes && c.targetTypes && !c.selfTypes.some((t) => c.targetTypes.includes(t))) return "type";
+  if ((SELF_KO.has(n) || n === "Mind Blown") && c.damp) return "damp";
+  return "";
+}
+export const FAIL_SAY = { first: "But it failed!", focus: "It lost its focus and couldn't move!", awake: "But it failed!", snore: "But it failed!", resort: "But it failed!", type: "But it failed!", item: "But it failed!", damp: "Damp! It can't explode!" };
+// Its types as they are now: Protean's one (`typeAs`), or its own less the one Burn Up or Double
+// Shock took (`lost`; none left, typeless: every type neutral on it).
+export const typesNow = (side, types) => (side?.typeAs ? [side.typeAs] : side?.lost ? types.filter((t) => t !== side.lost) : types);
 // What it holds, if not used up (Focus Sash, Weakness Policy, Air Balloon spent: `used`): "" else.
 export const heldItem = (side) => (side?.item && !side.used ? side.item : "");
 // A move's power as the battle stands, as the games' (`move.power` its own): Facade ×2 with a
@@ -415,7 +471,8 @@ export const heldItem = (side) => (side?.item && !side.used ? side.item : "");
 // paralysed, Brine on one at half its health or less, Acrobatics with nothing held, Knock Off ×1.5
 // on one holding something, Bolt Beak and Fishious Rend moving first, Payback moving after,
 // Avalanche and Revenge hit by the other first this turn, Assurance on one hurt already this turn;
-// Dragon Energy (Eruption, Water Spout) 150 × its own health, Crush Grip 120 × the target's.
+// Dragon Energy (Eruption, Water Spout) 150 × its own health, Crush Grip 120 × the target's;
+// Reversal and Flail by its health left, Gyro Ball and Electro Ball by the two's Speed.
 // `c`: { selfStatus, targetStatus, selfHp, targetHp, selfItem, targetItem, first (it moves before
 // the target this turn), hurt (the other's move hurt it this turn before it moved), targetHurt }.
 export function powerNow(move, c = {}) {
@@ -435,6 +492,12 @@ export function powerNow(move, c = {}) {
     case "Assurance": return c.targetHurt ? p * 2 : p;
     case "Dragon Energy": case "Eruption": case "Water Spout": return Math.max(1, Math.floor(150 * (c.selfHp ?? 1)));
     case "Crush Grip": return Math.max(1, Math.floor(120 * (c.targetHp ?? 1)));
+    // Reversal, Flail: stronger the less health it has (the games' bands, of 48ths).
+    case "Reversal": case "Flail": { const x = Math.floor(48 * (c.selfHp ?? 1)); return x <= 1 ? 200 : x <= 4 ? 150 : x <= 9 ? 100 : x <= 16 ? 80 : x <= 32 ? 40 : 20; }
+    // Gyro Ball: 25 × the target's Speed over its own, +1, 150 at most; Electro Ball: by its Speed over
+    // the target's (×4 150, ×3 120, ×2 80, faster 60, else 40). (`selfSpeed`, `targetSpeed`.)
+    case "Gyro Ball": return Math.min(150, Math.floor((25 * (c.targetSpeed ?? 1)) / Math.max(1, c.selfSpeed ?? 1)) + 1);
+    case "Electro Ball": { const r = (c.selfSpeed ?? 1) / Math.max(1, c.targetSpeed ?? 1); return r >= 4 ? 150 : r >= 3 ? 120 : r >= 2 ? 80 : r >= 1 ? 60 : 40; }
   }
   return p;
 }
