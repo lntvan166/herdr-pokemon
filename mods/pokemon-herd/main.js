@@ -1144,6 +1144,9 @@ function moveFacts(m, key) {
   if (EXCLUSIVE[m.name]?.fickle) out.push("1 in 3: twice as strong");
   if (EXCLUSIVE[m.name]?.sun) out.push("Stronger in the sun");
   if (m.name === "Chloroblast") out.push("Costs half its health");
+  if (m.name === "Plasma Fists") out.push("Once it lands: Normal moves after it this turn are Electric");
+  if (EXCLUSIVE[m.name]?.judgment) out.push("Its type: whichever does most to the target");
+  if (EXCLUSIVE[m.name]?.flying) out.push("Hits Flying types too (no Ground immunity), for neutral damage");
   if (RECHARGE.includes(m.name)) out.push("Must rest its next turn (not when risen 1 in 8)");
   if (["Thunder", "Hurricane"].includes(m.name)) out.push("Never misses in rain; 50% in sun");
   if (m.name === "Blizzard") out.push("Never misses in snow");
