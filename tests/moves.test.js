@@ -258,14 +258,18 @@ test("the AI doesn't use Ground moves on Levitate", async () => {
   for (let i = 0; i < 100; i++) { const m = pickMove("445", "94", Math.random, how); assert.equal(m.base ?? m.name, "Stone Edge"); } // (risen 1 in 8: Head Smash)
 });
 
-// Nothing it knows can touch it: Struggle (the games'), typeless, 50, a quarter of its health back.
-test("Struggle: nothing it knows can touch it", async () => {
-  const A = await import("../mods/pokemon-herd/abilities.js");
+// Nothing it knows can touch it: no Struggle (the games' is for no PP left, which the mod has none
+// of): it uses its move and it fails (Earthquake on a flying one; Sleep Powder on one paralysed).
+test("no Struggle: a move that can't touch it is used, and fails", async () => {
   const m = pickMove("27", "6", Math.random, { moves: ["Earthquake"] }); // Sandshrew's only move, at a flying Charizard
-  assert.equal(m.name, "Struggle");
-  assert.equal(m.eff, 1);
-  assert.equal(A.selfHurt(A.newSide(""), m, { mul: 1 }, 0.2).hurt, 0.25);
-  assert.notEqual(pickMove("27", "6", Math.random, { moves: ["Earthquake", "Swords Dance"], stages: { atk: 0 } }).name, "Struggle", "a setup move left of use: not yet");
+  assert.equal(m.name, "Earthquake");
+  assert.equal(m.eff, 0, "no effect on it");
+  for (let i = 0; i < 100; i++) {
+    const s = pickMove("3", "16", Math.random, { moves: ["Sleep Powder"], ai: true, dmgOf: () => 0, targetHp: 1, stages: {}, selfHp: 1, catching: true, koAt: 2, targetStatus: "par" });
+    assert.equal(s.name, "Sleep Powder", "its only move, at one paralysed: used (and fails)");
+  }
+  // With one that can touch it, that one (the useless one last).
+  for (let i = 0; i < 100; i++) assert.equal(pickMove("3", "16", Math.random, { moves: ["Sleep Powder", "Sludge Bomb"], ai: true, dmgOf: () => 0.2, targetHp: 1, stages: {}, selfHp: 1, catching: true, koAt: 2, targetStatus: "par" }).name, "Sludge Bomb");
 });
 
 // Urshifu's own move by its style: Single Strike's Wicked Blow, Rapid Strike's Surging Strikes;

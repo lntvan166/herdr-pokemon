@@ -292,16 +292,8 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   // strikes beats a sure one after its blow: Kingambit's Sucker Punch on a worn Gengar, not Kowtow
   // Cleave and a Shadow Ball first). `how.catching` (yours on a wild one, to be caught): no finishing
   // bonus, and a move that would knock it out (`how.koAt`: the overkill it takes) −10.
-  // Nothing it knows can touch it (every damaging move made nothing of, by its type or an ability
-  // shown: `how.immune`; any setup move of no more use): Struggle, as the games' last resort,
-  // typeless (it hits anything), 50, a quarter of its own health back on it (abilities.js
-  // selfHurt). (Two such, neither able to hurt the other, fought on for ever.)
-  const touches = (m) => !m.status && effOf(m) > 0 && !how.immune?.({ ...m, eff: effOf(m) });
-  const setupLeft = (m) => m.status && (m.inflict ? canStatus({ status: how.targetStatus ?? null, ab: "", confused: how.targetConfused ?? 0 }, m.inflict, typesOf(target), m.name) && !how.immune?.(m) : m.stages.some(([st, n]) => n > 0 && (how.stages?.[st] ?? 0) < 6));
-  if (set.length && !how.meant && !forced.length && !set.some(touches) && !set.some(setupLeft)) { // (`how.meant`: chosen already, for another: a switch)
-    const crit = rnd() < CRIT;
-    return { type: "typeless", name: "Struggle", physical: true, ultimate: false, crit, miss: false, stab: false, power: 50, mul: crit ? CRIT_HIT : 1, eff: 1, missRate: 0, struggle: true };
-  }
+  // Nothing it knows can touch it: it uses one all the same and it fails (no Struggle: the games'
+  // is for no PP left, which the mod has none of; a fight's rounds are capped, so no stalemate).
   const exp = (m) => gameDamage(attacker, target, powerOf(m.name), m.physical, effOf(m), 0.5) * (EXCLUSIVE[m.name]?.judgment ? STAB : stabOf(typeOf(m))) * (EXCLUSIVE[m.name]?.crit === "always" ? CRIT_HIT : 1) * (1 - weatherMiss(m.name, how.weather)) * weatherPower(m.name, how.weather);
   let weights;
   if (how.ai && how.dmgOf) {
