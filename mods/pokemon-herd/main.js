@@ -2228,7 +2228,7 @@ export default class PokemonHerd extends View {
       v.fight = null;
       // Left asleep (its turns to sleep yet): it lies still where it was hit till it wakes, as the
       // games' (balls thrown meanwhile: one of its turns each). A raid's boss: as before.
-      if (!v.raid && v.pick.status === "slp" && (v.pick.sleep ?? 0) > 0) {
+      if (!v.raid && v.pick.status === "slp") { // (0 turns left: still asleep, it wakes on its next turn: a ball)
         v.halt = { kind: "slp", x: fx.x, at: now, until: now + SLEEP_HALT_MS, icon: ICON.nap };
         return true;
       }
@@ -2254,8 +2254,8 @@ export default class PokemonHerd extends View {
       // Asleep, lying still: the ball took one of its turns; its last, it wakes and walks on.
       if (v.halt?.kind === "slp") {
         v.throw = null;
-        v.pick.sleep = Math.max(0, (v.pick.sleep ?? 0) - 1);
-        if (v.pick.sleep > 0) return true;
+        // (As a turn of its: turns still to lose, one lost, asleep yet; none, it wakes, as statusSkip counts.)
+        if ((v.pick.sleep ?? 0) > 0) { v.pick.sleep -= 1; return true; }
         this.wake(v, now, th.x);
         v.from = th.x;
         v.start = now;

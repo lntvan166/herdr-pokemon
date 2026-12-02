@@ -2530,7 +2530,10 @@ test("a wild one put to sleep in a fight lies still till it wakes", () => {
   ball(); st.visit(H.agents(), {}, null, Date.now() + 10000, cx);
   assert.equal(v.pick.sleep, 1);
   assert.equal(v.halt?.kind, "slp");
-  // Its last turn: it wakes and walks on.
+  ball(); st.visit(H.agents(), {}, null, Date.now() + 10000, cx);
+  assert.equal(v.pick.sleep, 0, "its third turn lost");
+  assert.equal(v.halt?.kind, "slp", "asleep yet: it wakes on its next turn");
+  // Its next turn: it wakes and walks on.
   ball(); const at = Date.now() + 10000; st.visit(H.agents(), {}, null, at, cx);
   assert.equal(v.halt, null, "awake");
   assert.equal(v.pick.status, null);
@@ -2584,4 +2587,32 @@ test("a wild one's status tag shows as it walks on, not only mid-fight", () => {
   st.visitor.pick.status = null;
   K.texts.length = 0; st.render(cx);
   assert.ok(!K.texts.includes("PAR"));
+});
+
+// Asleep with no turns left to lose (it lost its last in the exchange that slept it): still asleep,
+// it lies still too; the next ball is its turn, and it wakes.
+test("a wild one asleep with 0 turns left lies still; the next ball wakes it", () => {
+  seed();
+  const b = H.store.get(ids.BAG_KEY);
+  H.store.set(ids.BAG_KEY, { ...b, items: { ...b.items, "poke-ball": 10 } });
+  const st = view({ rows: 1, scale: 0.75 });
+  st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+  const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+  const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+  st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+  st.tick(cx);
+  const t0 = Date.now();
+  st.visitor = { id: "z0", pick: { dex: 143, hp: 0.6, status: "slp", sleep: 0 }, dir: "l", row: 0, from: 1000, to: -40, start: t0 - 5000, dur: 60000, x: 600, purse: 0, gift: "berry", giftAt: t0 - 10000,
+    fight: { x: 600, at: t0 - 4000, hitAt: t0 - 3500, until: t0 - 10, hp: 0.6, own: "t0" } };
+  st.visit(H.agents(), {}, null, t0, cx);
+  const v = st.visitor;
+  assert.equal(v.halt?.kind, "slp", "asleep: it lies still");
+  st.visit(H.agents(), {}, null, t0 + 5000, cx);
+  assert.equal(v.x, 600, "still");
+  const rnd = Math.random;
+  Math.random = () => 0.9999; try { st.throwAt(v); } finally { Math.random = rnd; }
+  st.render(cx);
+  st.visit(H.agents(), {}, null, Date.now() + 10000, cx);
+  assert.equal(v.pick.status, null, "the ball was its turn: it woke");
+  assert.ok(!v.halt, "and walks on");
 });
