@@ -220,7 +220,8 @@ export const risenDash = (name) => (MOVE_FLAGS[name] ?? "").includes("c");
 // +2 on one faster (or a wild one to be caught: easier, paralysed), Toxic +1 on one well, −2 when
 // it's low itself. `how.targetStatus`: the other's status now.
 function inflictScore(m, how, target, rnd, canKO) {
-  if (canKO || !canStatus({ status: how.targetStatus ?? null, ab: "", confused: how.targetConfused ?? 0 }, m.inflict, typesOf(target), m.name) || how.immune?.(m)) return 80;
+  // (Catching, one it could knock out is no reason to skip it: knocking it out is what not to do.)
+  if ((canKO && !how.catching) || !canStatus({ status: how.targetStatus ?? null, ab: "", confused: how.targetConfused ?? 0 }, m.inflict, typesOf(target), m.name) || how.immune?.(m)) return 80;
   if (how.catching && m.inflict !== "par" && m.inflict !== "slp") return 80;
   // Catching: asleep (trainer.js catchChance ×2.5) or paralysed (×1.5) it's easier to catch, so
   // that first, a sleep move before Thunder Wave, before any attack (one ×4 too); it has a status

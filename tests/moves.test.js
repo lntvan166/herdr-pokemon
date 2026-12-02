@@ -419,3 +419,15 @@ test("False Swipe never rises, catching or not", () => {
     }
   }
 });
+
+// Catching, a sleep move first even when an attack could knock it out now (it's not to be knocked
+// out): Breloom with Spore, False Swipe, Seed Bomb and Close Combat on a worn-down one.
+test("catching: Spore first even when another move could finish it", () => {
+  const moves = ["Spore", "False Swipe", "Seed Bomb", "Close Combat"];
+  let n = 0;
+  for (let i = 0; i < 300; i++) {
+    const m = pickMove("286", "20", Math.random, { moves, ai: true, dmgOf: (x) => (x.name === "Close Combat" ? 0.9 : x.name === "Seed Bomb" ? 0.5 : 0.1), targetHp: 0.3, stages: {}, selfHp: 1, first: false, catching: true, koAt: 0.6 });
+    if (m.name === "Spore") n++;
+  }
+  assert.equal(n, 300);
+});
