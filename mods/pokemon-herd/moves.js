@@ -12,7 +12,7 @@ import { effectOn, effectOnTypes, typesOf, gameDamage, isPhysicalKey, statsFull,
 import { sizeMiss } from "./weather.js";
 import { MOVE_FLAGS } from "./ability-data.js";
 import { SETUP, SETUP_NAMES, SETUP_LEARNS, STATUS_MOVES, STATUS_NAMES, STATUS_LEARNS, RECHARGE } from "./move-stages.js";
-import { canStatus, charges, SPARES, SELF_KO } from "./abilities.js";
+import { canStatus, charges, SPARES, SELF_KO, HALF_COST } from "./abilities.js";
 import { SIG_MOVES, SIG_DRAIN } from "./sig-moves.js";
 
 export const MOVES = {
@@ -314,9 +314,14 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   if (how.ai && how.dmgOf) {
     const dmg = set.map((m) => (m.status ? 0 : how.dmgOf(m) * (1 - weatherMiss(m.name, how.weather))));
     const over = (m) => !!how.catching && how.dmgOf(m) >= (how.koAt ?? Infinity);
-    const best = Math.max(...dmg.filter((d, i) => !over(set[i])), 0); // (catching: the strongest that leaves it standing)
+    // (catching: the strongest that leaves it standing; never a one-hit KO's or a self-KO's: those
+    // are no measure of what its others do, and Earthquake isn't "weaker" than Explosion.)
+    const best = Math.max(...dmg.filter((d, i) => !over(set[i]) && !drastic(set[i])), 0);
     const keep = [];
     const canKO = set.some((m) => !m.status && !SPARES.has(m.name) && !isOhko(m.name) && !how.fails?.(m) && effOf(m) > 0 && how.dmgOf(m) >= (how.targetHp ?? 1)); // (then no setting up: expansion's)
+    // Another move, neither drastic nor failing, that knocks it out as well: then no self-KO for it.
+    const plainKO = set.some((m) => !m.status && !drastic(m) && !SPARES.has(m.name) && !how.fails?.(m) && !charges(m.name, how.weather) && !how.immune?.({ ...m, eff: effOf(m) }) && effOf(m) > 0 && how.dmgOf(m) >= (how.targetHp ?? 1));
+    const selfHp = how.selfHp ?? 1;
     const score = set.map((m, i) => {
       if (m.status) { keep[i] = true; return m.inflict ? inflictScore(m, how, target, rnd, canKO) : setupScore(m, how, set, rnd, canKO); }
       // Its target's ability making nothing of it (Levitate on a Ground move, Water Absorb…:
@@ -332,7 +337,10 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
       // Catching: never a one-hit KO or a self-KO. Else a self-KO only to finish it or as its last act
       // (a third of its health or less), as the games' AI; a one-hit KO never "finishes" (30%).
       if (drastic(m) && how.catching) return sc - 10;
-      if (SELF_KO.has(m.name) && !ko && (how.selfHp ?? 1) > 1 / 3) return sc - 10;
+      if (SELF_KO.has(m.name) && !ko && selfHp > 1 / 3) return sc - 10;
+      // One that costs half its health (Steel Beam, Mind Blown, Chloroblast: HALF_COST), at half or
+      // less: it knocks itself out, so only to finish it, and never catching.
+      if (HALF_COST.has(m.name) && selfHp <= 0.5 && (how.catching || !ko)) return sc - 10;
       if (m.name === "Snore" && how.selfStatus === "slp") sc += 5; // (asleep: its only move)
       if (m.name === "Fake Out" && how.fails) sc += 2; // (its first turn out, so it can't fail: a sure flinch, as the games' AI)
       if (how.catching) { keep[i] = true; if (over(m)) sc -= 10; } // (catching, none rises: a top move could knock it out)
@@ -350,6 +358,9 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
       // A draining move (Drain Punch, Giga Drain) at half its health or less, not much weaker than
       // its best (60%): +2, as the newer games' AI (pokeemerald-expansion) heals as it hits.
       if (DRAIN[m.name] && (how.selfHp ?? 1) <= DRAIN_AT && dmg[i] >= best * 0.6) sc += 2;
+      // A self-KO: never when another of its moves knocks it out as well (−5: that one, and it stays
+      // up); as its last act (not finishing it), a coin flip, as pokeemerald's AI rolls for it.
+      if (SELF_KO.has(m.name)) { if (plainKO) sc -= 5; else if (!ko) sc += rnd() < 0.5 ? 1 : -1; }
       return sc;
     });
     const top = Math.max(...score);
@@ -359,7 +370,8 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   else weights = set.map((m) => (m.status || drastic(m) || how.fails?.(m) ? 0 : exp(m) ** PICK_SHARP)); // what it'd do, times how sure it is to hit (no setup: that's the AI's)
   const total = weights.reduce((x, y) => x + y, 0);
   let r = rnd() * total, k = 0;
-  if (total > 0) { while (k < set.length - 1 && r >= weights[k]) { r -= weights[k]; k++; } } else k = 0;
+  // (None weighed, every one doing nothing: the first that is neither drastic nor failing, if any.)
+  if (total > 0) { while (k < set.length - 1 && r >= weights[k]) { r -= weights[k]; k++; } } else k = Math.max(0, set.findIndex((m) => !drastic(m) && !how.fails?.(m)));
   const base = set[k];
   // A setup move: no damage, its stats up (main.js, spar.js).
   if (base.status) {

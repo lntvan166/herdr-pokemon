@@ -240,3 +240,39 @@ test("raids: a one-hit KO only chips the boss", async () => {
   const d = raidHit(r, "131", "p1", "ice", 10, () => 0.5, { move: { name: "Sheer Cold", type: "ice", physical: false, mul: 1 } }).hit.dmg;
   assert.ok(Math.abs(d - RAID_CHIP) < 1e-9);
 });
+
+test("AI: no self-KO when another move knocks it out as well; as its last act a coin flip", () => {
+  // Golem on a worn Blastoise: Earthquake finishes it too, so never Explosion.
+  const dmgOf = (m) => ({ Explosion: 1.4, Earthquake: 0.5, "Stone Edge": 0.35, "Rock Slide": 0.3 })[m.name];
+  const moves = ["Explosion", "Earthquake", "Stone Edge", "Rock Slide"];
+  for (let i = 0; i < 40; i++) {
+    const m = pickMove("76", "9", seeded(i + 1), { moves, ai: true, dmgOf, targetHp: 0.15, stages: {}, selfHp: 1 });
+    assert.notEqual(m.base ?? m.name, "Explosion");
+  }
+  // Low itself, nothing finishing it: Explosion now and then, not always.
+  let ex = 0;
+  for (let i = 0; i < 80; i++) {
+    const m = pickMove("76", "9", seeded(i + 1), { moves, ai: true, dmgOf, targetHp: 1.5, stages: {}, selfHp: 0.2 });
+    if (m.name === "Explosion") ex++;
+  }
+  assert.ok(ex > 10 && ex < 70, `Explosion ${ex}/80`);
+});
+
+test("AI: half its health for Steel Beam only to finish it at half or less, never catching", () => {
+  const dmgOf = (m) => ({ "Steel Beam": 0.6, "Meteor Mash": 0.4, Earthquake: 0.3 })[m.name];
+  const moves = ["Steel Beam", "Meteor Mash", "Earthquake"];
+  const pick = (seed, how) => { const m = pickMove("376", "9", seeded(seed), { moves, ai: true, dmgOf, stages: {}, ...how }); return m.base ?? m.name; };
+  for (let i = 0; i < 40; i++) {
+    assert.notEqual(pick(i + 1, { targetHp: 1, selfHp: 0.5 }), "Steel Beam");
+    assert.notEqual(pick(i + 1, { targetHp: 0.5, selfHp: 0.4, catching: true, koAt: 1 }), "Steel Beam");
+  }
+  assert.equal(pick(1, { targetHp: 0.55, selfHp: 0.4 }), "Steel Beam"); // (only it finishes it)
+});
+
+test("picked by damage with nothing to weigh: never a drastic or failing move first", () => {
+  // Every move does nothing to a Ghost (Normal ones): weights all 0; Explosion first in the list.
+  for (let i = 0; i < 10; i++) {
+    const m = pickMove("76", "94", seeded(i + 1), { moves: ["Explosion", "Body Slam"] });
+    assert.equal(m.base ?? m.name, "Body Slam");
+  }
+});
