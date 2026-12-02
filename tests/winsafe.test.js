@@ -187,3 +187,32 @@ test("sprites.js: its curl gets --ssl-no-revoke on Windows, not elsewhere", asyn
   await latestVersion(Date.now(), true);
   assert.ok(!calls.at(-1)[1].includes("--ssl-no-revoke"));
 });
+
+test("cleanup that throws synchronously never turns a good pre-flight or move into a failure", async () => {
+  const sync = { ...broken, unlink: (p) => { if (p.includes(".probe-") || p.endsWith(".part.png")) throw new Error("sync unlink"); return io.unlink(p); } };
+  const f = fake();
+  await run(f, sync, { copy });
+  assert.equal(readFileSync(join(f.dir, "main.js"), "utf8"), "// new\n");
+  const d = tmp();
+  writeFileSync(join(d, "e.part.png"), Buffer.from([1]));
+  await moveFile(sync, curlCopy(), join(d, "e.part.png"), join(d, "e.png"));
+  assert.deepEqual([...readFileSync(join(d, "e.png"))], [1]);
+});
+
+test("updateNow: a long error keeps the log's path within the 200 characters auto-update keeps; 'not newer' is marked, not a failure", async () => {
+  const { updateNow, WHY_MAX } = await import("../mods/pokemon-herd/selfupdate.js");
+  const { MOD } = await import("../mods/pokemon-herd/id.js");
+  const logFile = join(home, "data", MOD, "update.log");
+  const before = existsSync(logFile) ? readFileSync(logFile, "utf8") : "";
+  H.__setExec(async () => ({ code: 6, stdout: "", stderr: "x".repeat(400) }));
+  const e = await updateNow().catch((err) => err);
+  assert.ok(e.message.length <= WHY_MAX);
+  assert.ok(e.message.endsWith(`(see data/${MOD}/update.log)`));
+  // A release that isn't newer: a plain answer marked notNewer, which updateNow passes on unlogged
+  // (Node's fs/promises has no exists, so updateNow can't get that far here).
+  const f = fake();
+  const err = await run(f, io, { running: "1.9.0" }).catch((x) => x);
+  assert.match(err.message, /not newer/);
+  assert.equal(err.notNewer, true);
+  assert.ok(before.length < readFileSync(logFile, "utf8").length);
+});

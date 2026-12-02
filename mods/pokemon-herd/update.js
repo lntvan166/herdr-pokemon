@@ -1,6 +1,6 @@
 // Is there a newer release on GitHub? An installed copy never updates by itself, so once a day the
 // strip reads id.js from the repo and compares its VERSION with this one's. Pure.
-import { isText, sizeOf, readBack } from "./files.js";
+import { isText, sizeOf, readBack, unlinkQuiet } from "./files.js";
 
 // Versions are semver ("1.2.3"). Before 1.0.0 they were dates ("2026.11.11.4"); id.js keeps one
 // such date in a comment ahead of the real one, which copies from then read first and find newer.
@@ -102,7 +102,7 @@ async function preflight(io, dir, copy, sample) {
     if (copy && (await copy(sample[0], c).catch(() => false)) && (await same(io, c, sample[1]))) return "copy";
     throw stop(`Herdr writes binary files empty here and copying them with curl failed too: ${NOTHING}`, "check");
   } finally {
-    for (const p of [t, b, c]) await io.unlink?.(p)?.catch?.(() => null);
+    for (const p of [t, b, c]) await unlinkQuiet(io, p);
   }
 }
 
@@ -147,7 +147,8 @@ async function install(io, { app, repo, running, src, force = false, onStep = ()
   const copyTree = async (from, to) => writeAll(await load(from), to);
   const version = versionIn(await read(`${src}/id.js`));
   setVersion(version);
-  if (!force && !isNewer(version, running)) throw new Error(`the download is ${version ?? "no version"}, not newer than ${running}`);
+  // Not newer: a plain answer, not a failure (`notNewer`: not logged).
+  if (!force && !isNewer(version, running)) throw Object.assign(new Error(`the download is ${version ?? "no version"}, not newer than ${running}`), { notNewer: true });
   onStep({ phase: "read" });
   const files = await load(src); // all of it, before a single file is written
   const mods = `${app}/mods`;

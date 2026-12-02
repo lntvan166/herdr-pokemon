@@ -32,7 +32,7 @@ const COPIES = new Map(); // every strip copy ticking, for leaderOf (the module 
 if (globalThis.__freezePicks) globalThis.__copies = COPIES; // (tests: cleared for each, a view the strip that counts)
 import { loadFavorites, toggleFavorite, isFavorite, favoriteEntries } from "./favorites.js";
 import { loadSettings, withSetting, VISIT_EVERY } from "./settings.js";
-import { updateNow, updateProgress, sidebarState, patchSidebar } from "./selfupdate.js";
+import { updateNow, updateProgress, sidebarState, patchSidebar, WHY_MAX } from "./selfupdate.js";
 import { PHASE_TEXT } from "./update.js";
 import { actFor, HALT, ICON, wants, NEAR, GRUMPY_HIT, TEASE_PURSE, FLEE_SPEED, DASH_SPEED } from "./wildacts.js";
 import { rivalTrainer, rivalPay, loadRival, rivalNext, rivalStarter, rivalGreet, RIVAL_BEATEN, RIVAL_WON, RIVAL_LIVES, RIVAL_RETRY_MS, RIVAL_POTIONS, RIVAL_POTION_AT, RIVAL_POTION } from "./trainers.js";
@@ -4898,7 +4898,7 @@ export default class PokemonHerd extends View {
     setShared(AUTO_KEY, { tried: to, at: Date.now() });
     setShared(UPDATED_KEY, { from: VERSION, to, at: Date.now() });
     // Failed (a write refused halfway?): tried again in a few hours (update.js RETRY_MS).
-    updateNow().catch((e) => setShared(AUTO_KEY, { tried: to, at: Date.now(), failed: true, why: String(e?.message ?? e).slice(0, 200) })).finally(() => { this.autoUpdating = false; });
+    updateNow().catch((e) => setShared(AUTO_KEY, { tried: to, at: Date.now(), failed: true, why: String(e?.message ?? e).slice(0, WHY_MAX) })).finally(() => { this.autoUpdating = false; });
   }
 
   // The update waiting on GitHub (its version), or null.

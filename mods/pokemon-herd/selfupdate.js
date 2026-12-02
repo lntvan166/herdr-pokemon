@@ -54,14 +54,18 @@ export const updateProgress = (now = Date.now()) => (updateStep.phase ? { phase:
 // A failed update is logged, a line each (time, version from→to, step, why, the file if a write
 // failed), the last 50, in data/<MOD>/update.log; the error says where it is.
 const LOG_REL = `data/${MOD}/update.log`;
+export const WHY_MAX = 200;
 export async function updateNow(app = appHome()) {
   try {
     return await updateSteps(app);
   } catch (e) {
+    if (e?.notNewer) throw e; // nothing newer to install: not a failure, not logged
     const why = String(e?.message ?? e);
     const line = `${new Date().toISOString()} ${VERSION}→${e?.to ?? "?"} ${e?.step ?? updateStep.phase ?? "start"}: ${why}`;
     await appendLog(fs, `${appHome()}/${LOG_REL}`, line).catch(() => null);
-    throw new Error(`${why} (see ${LOG_REL})`);
+    // The message cut so the whole stays within 200 (what auto-update keeps of it), log path and all.
+    const see = ` (see ${LOG_REL})`;
+    throw new Error(`${why.length > WHY_MAX - see.length ? `${why.slice(0, WHY_MAX - see.length - 1)}…` : why}${see}`);
   } finally {
     if (updateStep.phase !== "done") step({ phase: null }); // failed: no bar
   }

@@ -35,6 +35,11 @@ export async function copyByCurl(run, from, to) {
 // The length the file at `path` reads back as (text or bytes), or -1 when it can't be read.
 export const readBack = async (io, path, text = false) => sizeOf(await (text ? io.readFile(path, "utf8") : io.readFile(path)).catch(() => null));
 
+// Removes a file if it's there; never throws (not even synchronously).
+export async function unlinkQuiet(io, path) {
+  try { await io.unlink(path); } catch {}
+}
+
 // Moves a part file (`tmp`) to `dest` (fs has no rename): its bytes written and read back; wrong
 // or empty, by curl instead; then the part file removed. Nothing worked: neither file is left (an
 // empty final file would pass for art), and it throws.
@@ -47,9 +52,9 @@ export async function moveFile(io, run, tmp, dest) {
     try { await io.writeFile(dest, data); done = await ok(); } catch {}
     if (!done && (await copyByCurl(run, tmp, dest))) done = await ok();
   }
-  await io.unlink(tmp).catch(() => null);
+  await unlinkQuiet(io, tmp);
   if (!done) {
-    await io.unlink(dest).catch(() => null);
+    await unlinkQuiet(io, dest);
     throw new Error(`couldn't write ${dest}`);
   }
 }
