@@ -12,7 +12,7 @@ import { effectOn, effectOnTypes, typesOf, gameDamage, isPhysicalKey, statsFull 
 import { sizeMiss } from "./weather.js";
 import { MOVE_FLAGS } from "./ability-data.js";
 import { SETUP, SETUP_NAMES, SETUP_LEARNS, STATUS_MOVES, STATUS_NAMES, STATUS_LEARNS, RECHARGE } from "./move-stages.js";
-import { canStatus } from "./abilities.js";
+import { canStatus, charges } from "./abilities.js";
 import { SIG_MOVES, SIG_DRAIN } from "./sig-moves.js";
 
 export const MOVES = {
@@ -311,7 +311,7 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
       // Its target's ability making nothing of it (Levitate on a Ground move, Water Absorb…:
       // `how.immune`): as the games' AI (pokeemerald's AI_CheckBadMove), −10 like a type immunity.
       const e = how.immune?.({ ...m, eff: effOf(m) }) ? 0 : effOf(m), quick = (PRIORITY[m.name] ?? 0) > 0;
-      const ko = e > 0 && how.dmgOf(m) * (quick && how.slower ? BEST_ROLL : 1) >= (how.targetHp ?? 1);
+      const ko = e > 0 && !charges(m.name, how.weather) && how.dmgOf(m) * (quick && how.slower ? BEST_ROLL : 1) >= (how.targetHp ?? 1); // (a two-turn move: no knock-out this turn)
       keep[i] = ko || quick; // (one to finish it, or a quick one: kept as it is, not turned signature)
       let sc = 100;
       if (e === 0) return sc - 10;
@@ -325,6 +325,8 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
       // One that costs its next turn (Giga Impact, Hyper Beam: RECHARGE), as the games' AI: to
       // finish it, not otherwise (−2: another does nearly as much without the rest).
       if (RECHARGE.includes(m.name) && !ko) sc -= 2;
+      // A two-turn move (Solar Beam out of the sun, Shadow Force: abilities.js charges): −2, a turn with no hit.
+      if (charges(m.name, how.weather)) sc -= 2;
       // A draining move (Drain Punch, Giga Drain) at half its health or less, not much weaker than
       // its best (60%): +2, as the newer games' AI (pokeemerald-expansion) heals as it hits.
       if (DRAIN[m.name] && (how.selfHp ?? 1) <= DRAIN_AT && dmg[i] >= best * 0.6) sc += 2;

@@ -79,7 +79,7 @@ import { SIG_SELF, SIG_RECOIL } from "./sig-moves.js";
 import { FORM_ITEM_IDS, REGION_MAPS, KEPT_ITEMS } from "./form-items.js";
 const SELF_STAGES = { ...GEN_SELF, ...SIG_SELF }, RECOIL = { ...GEN_RECOIL, ...SIG_RECOIL };
 import { MOVE_FLAGS } from "./ability-data.js";
-import { locks, contactStatus, rampageAfter, forcedMove, lostTurn, RAMPAGE, confuseTurns, confusedTurn, CONFUSE_POWER, sleepTurns, abilityOf, abilityName, abilityText, rollAbil, isHidden, works, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageBy, stageWords, selfHurt, sayName, quickClaw, leftovers, lockOf, slotsOf, megaAbility, megaEvolve, suckerFails, knownImmune, CRASH, IGNORE_STAGES, CHOICE, canStatus, statusSkip, statusEnd, orbStatus, STATUS_SAY, SKIP_SAY, STATUS_NAMES_SHORT } from "./abilities.js";
+import { locks, contactStatus, rampageAfter, forcedMove, lostTurn, RAMPAGE, chargeTurn, vanished, CHARGE, confuseTurns, confusedTurn, CONFUSE_POWER, sleepTurns, abilityOf, abilityName, abilityText, rollAbil, isHidden, works, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageBy, stageWords, selfHurt, sayName, quickClaw, leftovers, lockOf, slotsOf, megaAbility, megaEvolve, suckerFails, knownImmune, CRASH, IGNORE_STAGES, CHOICE, canStatus, statusSkip, statusEnd, orbStatus, STATUS_SAY, SKIP_SAY, STATUS_NAMES_SHORT } from "./abilities.js";
 import { RAID_REST, RAID_WORK, MAX_EGGS, EGG_MS, eggsOn, outbreakOfDay, outbreakAt, outbreakPick, outbreakPace, newRaid, loadRaid, raidPhase, laysEgg, raidHit, cooldownLeft, raidReward, bossPick, BOSS_SIZE, COUNTER_MS, BOSS_PUSH } from "./events.js";
 import { restSpot, roomAt, campSeats } from "./rest.js";
 import { typeOf, TYPE_ICON, TYPES, TYPE_COLOR, typeText, typeLabel } from "./types.js";
@@ -1150,6 +1150,7 @@ function moveFacts(m, key) {
   if (RECHARGE.includes(m.name)) out.push("Must rest its next turn (not when risen 1 in 8)");
   if (RAMPAGE.has(m.name)) out.push("Locks it in 2 to 3 turns, then confuses it (not Own Tempo)");
   if (NO_REPEAT.has(m.name)) out.push("Can't be used twice in a row");
+  if (CHARGE[m.name]) out.push(`Charges a turn, then hits${CHARGE[m.name].vanish ? " (out of reach meanwhile)" : ""}${CHARGE[m.name].sun ? "; at once in sun" : ""} (not when risen 1 in 8)`);
   if (["Thunder", "Hurricane"].includes(m.name)) out.push("Never misses in rain; 50% in sun");
   if (m.name === "Blizzard") out.push("Never misses in snow");
   if (EXCLUSIVE[m.name]) out.push(`Its own move${EXCLUSIVE[m.name].crit === "always" ? " · always a critical hit" : EXCLUSIVE[m.name].crit === "high" ? " · critical hits often" : ""}`);
@@ -4596,6 +4597,9 @@ export default class PokemonHerd extends View {
             return;
           }
           Object.assign(so, kept0); so.last = om.name; // (it moves: still held; Gigaton Hammer not again next turn)
+          // A two-turn move (Solar Beam: abilities.js chargeTurn): this turn charging, its words; the hit next exchange.
+          if (!om.status && chargeTurn(so, om, weather)) { ownIdle = true; setupSaid.own = CHARGE[om.name].say; return; }
+          if (vanished(sw)) om = { ...om, miss: true, mul: 0 }; // (it's out of reach: Shadow Force charging)
           if (om.status && om.inflict) { ownIdle = true; setupSaid.own = `${om.name}!`; inflictOn(om, sw, wildTypesSt, "wild"); return; }
           if (om.status) { setUp(om, so, "own"); return; }
           if (suckerFails(om, potion ? null : wm, wildFirst)) { omHit = { ...om, miss: true }; hit = { ...hit, text: "But it failed!" }; return; }
@@ -4647,6 +4651,8 @@ export default class PokemonHerd extends View {
               back = { hp: so.hp, dmg: 0, strong: false, eff: 1, text: "", fainted: false, setup: true }; return;
             } }
           Object.assign(sw, kept0); sw.last = wm.name;
+          if (!wm.status && chargeTurn(sw, wm, weather)) { wildIdle = true; setupSaid.wild = CHARGE[wm.name].say; back = { hp: so.hp, dmg: 0, strong: false, eff: 1, text: "", fainted: false, setup: true }; return; }
+          if (vanished(so)) wm = { ...wm, miss: true, mul: 0 };
           if (wm.status && wm.inflict) { wildIdle = true; setupSaid.wild = `${wm.name}!`; inflictOn(wm, so, ownTypesSt, "own"); back = { hp: so.hp, dmg: 0, strong: false, eff: 1, text: "", fainted: false, setup: true }; return; }
           if (wm.status) { setUp(wm, sw, "wild"); back = { hp: so.hp, dmg: 0, strong: false, eff: 1, text: "", fainted: false, setup: true }; return; }
           if (suckerFails(wm, switched ? null : om, !wildFirst)) { wmFailed = true; back = { hp: so.hp, dmg: 0, strong: false, eff: 1, text: "But it failed!", fainted: false }; return; }

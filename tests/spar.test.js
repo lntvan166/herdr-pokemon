@@ -80,8 +80,8 @@ test("side effects as in the games: a status, a stat falling, a flinch; the turn
     const k = [25, 6, 131, 89, 248, 143][i % 6];
     const r = sparTurns({ key: k, ...(k === 6 ? { moves: ["Flamethrower"] } : k === 25 ? { moves: ["Headbutt"] } : {}) }, { key: [149, 130, 3, 143, 25, 94][i % 6] }); // (Charizard with Flamethrower, Pikachu with Headbutt, first: a burn and a flinch to see)
     for (const t of r.turns) {
-      if (t.effect) { seen.add(t.effect); assert.ok(SIDE_EFFECTS[t.move.name]?.[0] === t.effect); assert.ok(NOTE_TEXT.effect[t.effect]); }
-      if (t.skip) { skips.add(t.skip); assert.ok(NOTE_TEXT.skip[t.skip]); }
+      if (t.effect) { seen.add(t.effect); assert.ok(SIDE_EFFECTS[t.move.name]?.[0] === t.effect || t.effect === "cnf"); assert.ok(NOTE_TEXT.effect[t.effect]); } // (cnf: Hurricane's, move-stages.js CONFUSE)
+      if (t.skip) { skips.add(t.skip); assert.ok(t.skip === "charge" ? NOTE_TEXT.charge[t.charge] : NOTE_TEXT.skip[t.skip]); } // (a two-turn move's charging turn: its own words)
       if (t.tick) { ticks.add(t.tick.kind); assert.ok(t.tick.hp >= 0 && t.tick.hp < 1); }
     }
     // A flinch only on the one moving second in its round.
@@ -127,7 +127,8 @@ test("a spar with a seeded rnd never reaches Math.random: same seed, same fight"
     for (const [a, b] of [[{ key: 6, ab: "blaze", held: "life-orb" }, { key: 445, ab: "rough-skin", held: "rocky-helmet" }],
                           [{ key: 94, ab: "cursed-body" }, { key: 248, ab: "sand-stream" }],
                           [{ key: 658, ab: "protean" }, { key: 143, ab: "thick-fat", held: "leftovers" }],
-                          [{ key: "149", moves: ["Outrage", "Fire Punch"] }, { key: "94", moves: ["Confuse Ray", "Shadow Ball"] }]]) {
+                          [{ key: "149", moves: ["Outrage", "Fire Punch"] }, { key: "94", moves: ["Confuse Ray", "Shadow Ball"] }],
+                          [{ key: "487", moves: ["Shadow Force", "Dragon Claw"] }, { key: "3", moves: ["Solar Beam", "Sludge Bomb"] }]]) {
       for (let s = 1; s <= 40; s++) assert.deepEqual(sparTurns(a, b, seeded(s)), sparTurns(a, b, seeded(s)));
     }
   } finally { Math.random = real; }
@@ -313,4 +314,35 @@ test("a spar: Giga Impact, then a turn resting; Confuse Ray and Dynamic Punch co
     assert.ok(b.react.seq.some((x) => x.note?.[1] === "cnf" && x.hp === t.hp));
     break;
   }
+});
+
+// Two-turn moves in a spar: a turn charging (its words, no blow), the hit the turn after; Solar
+// Beam at once in the sun; vanished (Shadow Force), the other's move misses it.
+test("a spar: Solar Beam charges a turn first (not in the sun); Shadow Force out of reach meanwhile; seeded", () => {
+  const seeded = (s) => () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  const real = Math.random;
+  Math.random = () => { throw new Error("Math.random reached"); };
+  let charged = 0, dodged = 0;
+  try {
+    for (let s = 1; s <= 30; s++) {
+      const a = { key: "3", moves: ["Solar Beam"], ab: "" }, b = { key: "9", moves: ["Surf"], ab: "" }; // Venusaur, Blastoise
+      const r = sparTurns(a, b, seeded(s), (m) => m, null, { rounds: 4 });
+      assert.deepEqual(r, sparTurns(a, b, seeded(s), (m) => m, null, { rounds: 4 }));
+      const mine = r.turns.filter((t) => t.by === "a");
+      mine.forEach((t, i) => {
+        if (t.move?.name === "Solar Beam") { assert.equal(mine[i - 1]?.skip, "charge", `seed ${s}: charged first`); charged++; }
+        if (t.skip === "charge") assert.equal(t.charge, "Solar Beam");
+      });
+      const sun = sparTurns(a, b, seeded(s), (m) => m, "sunny", { rounds: 2 });
+      assert.ok(sun.turns.every((t) => t.skip !== "charge"), "in the sun: no charge");
+      const g = sparTurns({ key: "487", moves: ["Shadow Force"], ab: "" }, { key: "9", moves: ["Surf"], ab: "" }, seeded(s), (m) => m, null, { rounds: 4 });
+      g.turns.forEach((t, i) => {
+        if (t.by !== "b" || !t.move) return;
+        const before = g.turns.slice(0, i).filter((x) => x.by === "a").at(-1);
+        if (before?.skip === "charge") { assert.ok(t.move.miss, "out of reach"); dodged++; }
+      });
+    }
+  } finally { Math.random = real; }
+  assert.ok(charged > 0 && dodged > 0, `${charged} ${dodged}`);
+  assert.equal(NOTE_TEXT.charge["Solar Beam"], "It took in sunlight!");
 });

@@ -1663,6 +1663,46 @@ test("a trainer's battle: a rampage holds it to Outrage, then confusion by fatig
   assert.ok(fairy > 0 && tired > 0, `${fairy} ${tired}`);
 });
 
+// Two-turn moves, as the games: Solar Beam's first exchange charging ("It took in sunlight!", no
+// blow), its hit the next; Shadow Force out of reach while charging: the other's move misses.
+test("a trainer's battle: Solar Beam charges an exchange, then hits; Shadow Force charging, out of reach", () => {
+  seed();
+  const st = view({ rows: 1, scale: 0.75 });
+  st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+  const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+  const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+  st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+  st.trainerArt = { ace: { custom: true, standL: "a.png", walkL: "a.png", standR: "b.png", walkR: "b.png", w: 30, h: 60 } };
+  st.boostNow = () => ({ id: "clear", types: [] });
+  st.tick(cx);
+  const now = Date.now();
+  const go = (id, dex, moves, keep = null) => {
+    st.visitor = keep ?? { id, pick: { dex: 9, hp: 1, abil: 0, moves: ["Surf"] }, dir: "l", row: 0, from: 800, to: 799, start: now - 9000, dur: 1000, x: 800, purse: 0,
+      halt: { kind: "trainer", x: 800, at: now, until: now + 60000, icon: "❗", face: "L" },
+      trainer: { cls: "ace", title: "Ace Trainer", name: "Mia", team: [{ dex: 9, moves: ["Surf"] }], idx: 0, waited: true } };
+    st.visitor.fight = null;
+    Object.assign(st.mons.t1, { x: 760, moving: false, react: null, restUntil: 0, battleUntil: 0, sparNotes: [], hp: 1, hpAt: Date.now() });
+    st.dropAt = { addr: "t1", dizzy: false };
+    st.tick(cx);
+    return st.visitor;
+  };
+  let hit = 0, dodged = 0;
+  for (let i = 0; i < 8 && (!hit || !dodged); i++) {
+    setPanes({ ...H.store.get(ids.MOD).panes, p1: { dex: 3, jobs: 1, mega: "off", moves: ["Solar Beam"] } });
+    const v = go(`trsb${i}`);
+    if (v.abil?.o?.charging === "Solar Beam") {
+      assert.equal(v.fight.blow, null, "charging: no blow");
+      assert.ok(st.mons.t1.sparNotes.some((n) => n.text === "It took in sunlight!"));
+      const w = go(null, 0, 0, v);
+      if (w.fight?.ownMove?.name === "Solar Beam" && w.fight.blow) { assert.equal(w.abil.o.charging, null); hit++; }
+    }
+    setPanes({ ...H.store.get(ids.MOD).panes, p1: { dex: 487, jobs: 1, mega: "off", moves: ["Shadow Force"] } });
+    const g = go(`trsf${i}`);
+    if (g.abil?.o?.charging === "Shadow Force" && !g.fight.wildFirst && g.fight.back && !g.fight.back.setup) { assert.ok(g.fight.wildMove.miss, "out of reach"); dodged++; }
+  }
+  assert.ok(hit > 0 && dodged > 0, `${hit} ${dodged}`);
+});
+
 // Dynamic Punch (always confuses): the trainer's Pokémon confused; Regenerator: switched out, a third back.
 test("a trainer's battle: Dynamic Punch confuses; Regenerator heals one switched out", () => {
   seed();

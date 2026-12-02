@@ -506,3 +506,24 @@ test("rampageAfter: 2 or 3 turns in all, then confused; a miss ends it; Own Temp
   rampageAfter(u, out, true, () => 0.1); lostTurn(u);
   assert.equal(forcedMove(u), null, "a turn lost ends it");
 });
+
+// Two-turn moves (abilities.js chargeTurn): a turn charging (no hit), then the hit; Solar Beam
+// none in the sun; Shadow Force and Phantom Force out of reach meanwhile (vanished); one risen to it
+// (a gift) none.
+test("chargeTurn: a turn charging, then the hit; Solar Beam not in the sun; Shadow Force out of reach", async () => {
+  const { chargeTurn, vanished, forcedMove, CHARGE } = await import("../mods/pokemon-herd/abilities.js");
+  const s = newSide("", 1);
+  assert.equal(chargeTurn(s, { name: "Solar Beam" }, null), true, "charging");
+  assert.equal(forcedMove(s), "Solar Beam");
+  assert.equal(vanished(s), false);
+  assert.equal(chargeTurn(s, { name: "Solar Beam" }, null), false, "then the hit");
+  assert.equal(forcedMove(s), null);
+  assert.equal(chargeTurn(s, { name: "Solar Beam" }, "sunny"), false, "in the sun: at once");
+  assert.equal(chargeTurn(s, { name: "Shadow Force" }, null), true);
+  assert.equal(vanished(s), true, "out of reach");
+  chargeTurn(s, { name: "Shadow Force" }, null);
+  assert.equal(vanished(s), false);
+  assert.equal(chargeTurn(s, { name: "Shadow Force", risen: true }, null), false, "risen: no charge");
+  assert.equal(chargeTurn(s, { name: "Flamethrower" }, null), false);
+  for (const n of ["Solar Beam", "Shadow Force", "Phantom Force", "Freeze Shock", "Ice Burn"]) assert.ok(CHARGE[n]?.say, n);
+});

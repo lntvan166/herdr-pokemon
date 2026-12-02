@@ -236,7 +236,9 @@ export function duel(a, b, A, B, now, fight, at = null) {
     if (tn.snap) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["skip", "snap"] }); t += NOTE_MS + 100; }
     // It can't move (paralysed, frozen, flinched, resting, hurt in its confusion: its health then): a shudder and the game's words.
     if (tn.skip) {
-      seq[k].push({ at: t, until: t + NOTE_MS, anim: reactionAnim("startle", S.has), note: ["skip", tn.skip], ...(tn.hp !== undefined ? { hp: tn.hp } : {}) });
+      // (A two-turn move's charging turn: it gathers power, the games' words: "It took in sunlight!".)
+      const charging = tn.skip === "charge";
+      seq[k].push({ at: t, until: t + NOTE_MS, anim: charging ? reactionAnim("special", S.has) : reactionAnim("startle", S.has), note: charging ? ["charge", tn.charge] : ["skip", tn.skip], ...(tn.hp !== undefined ? { hp: tn.hp } : {}) });
       t += NOTE_MS + 200;
       leftNotes();
       continue;

@@ -9,7 +9,7 @@ import { SIG_SIDE } from "./sig-moves.js";
 import { damage, moveHow, DAMAGE_SCALE, speedOf, typesOf as typesOfKey, hpRatio, gameDamage } from "./trainer.js";
 import { RECHARGE, CONFUSE } from "./move-stages.js";
 import { pickMove, PRIORITY, DRAIN, missOf, powerOf, movesetOf } from "./moves.js";
-import { locks, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageWords, selfHurt, quickClaw, leftovers, lockOf, BATTLE_ITEMS, stageBy, megaEvolve, suckerFails, knownImmune, slotsOf, CHOICE, canStatus, sleepTurns, statusSkip, confuseTurns, confusedTurn, CONFUSE_POWER, rampageAfter, forcedMove, lostTurn } from "./abilities.js";
+import { locks, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageWords, selfHurt, quickClaw, leftovers, lockOf, BATTLE_ITEMS, stageBy, megaEvolve, suckerFails, knownImmune, slotsOf, CHOICE, canStatus, sleepTurns, statusSkip, confuseTurns, confusedTurn, CONFUSE_POWER, rampageAfter, forcedMove, lostTurn, chargeTurn, vanished, CHARGE } from "./abilities.js";
 
 export const SPAR_TURNS = 3; // rounds, each one move apiece, at most
 export const SPAR_HIT = 1 / DAMAGE_SCALE; // the games' own numbers
@@ -48,7 +48,9 @@ export const RECOIL_TEXT = { "Recoil!": "Hurt by recoil!", "Crashed!": "It kept 
 // A setup move's words ("Swords Dance|atk:2" → "Swords Dance! Atk↑↑").
 // A status move's ("Spore", no "|"): "Spore!".
 const SETUP_TEXT = new Proxy({}, { get: (_, k) => { if (!String(k).includes("|")) return `${String(k)}!`; const [name, st = ""] = String(k).split("|"); const l = st ? st.split(",").map((x) => { const [a, n] = x.split(":"); return [a, Number(n)]; }) : []; return `${name}! ${l.length ? stageWords(l) : "Nothing more"}`; } });
-export const NOTE_TEXT = { skip: SKIP_TEXT, effect: STATUS_TEXT, tick: TICK_TEXT, drain: DRAIN_TEXT, self: SELF_TEXT, recoil: RECOIL_TEXT, setup: SETUP_TEXT };
+// A two-turn move's charging turn ("Solar Beam" → "It took in sunlight!": abilities.js CHARGE).
+const CHARGE_TEXT = new Proxy({}, { get: (_, k) => CHARGE[String(k)]?.say ?? "Charging!" });
+export const NOTE_TEXT = { charge: CHARGE_TEXT, skip: SKIP_TEXT, effect: STATUS_TEXT, tick: TICK_TEXT, drain: DRAIN_TEXT, self: SELF_TEXT, recoil: RECOIL_TEXT, setup: SETUP_TEXT };
 // The games' status colours (paralysis yellow, burn red, poison purple, ice blue, sleep lavender); a stat's fall grey-blue.
 export const STATUS_COLOR = { cnf: "#e070b0", fatigue: "#e070b0", slp: "#a8a8d8", par: "#f8d030", brn: "#f08030", psn: "#c060c0", frz: "#98d8d8", flinch: "#ffffff", atk: "#a0b8f0", def: "#a0b8f0", spa: "#a0b8f0", spd: "#a0b8f0", spe: "#a0b8f0", drain: "#78c850" };
 
@@ -138,6 +140,10 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = n
       const pre = { ...(woke ? { woke } : {}), ...(snap ? { snap } : {}) };
       const att = side[by], def = side[to];
       ab[by].last = moves[by].name; // (Gigaton Hammer: not again next turn, moves.js NO_REPEAT)
+      // A two-turn move (Solar Beam: abilities.js chargeTurn): this turn charging, its words; the hit next.
+      if (!moves[by].status && chargeTurn(ab[by], moves[by], weather)) { turns.push({ by, skip: "charge", charge: moves[by].name, ...pre }); continue; }
+      // The other out of reach (Shadow Force charging): its move misses.
+      if (vanished(ab[to])) moves[by] = { ...moves[by], miss: true, mul: 0 };
       // A status move (Spore, Thunder Wave, Confuse Ray): no blow; the other given its status (or
       // missed, or spared: a Grass type and a powder, Insomnia, Own Tempo…), said over it.
       if (moves[by].status && moves[by].inflict) {

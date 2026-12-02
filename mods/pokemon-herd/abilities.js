@@ -383,6 +383,29 @@ export function rampageAfter(side, move, landed, rnd = Math.random) {
   side.confused = confuseTurns(rnd);
   return true;
 }
+// Two-turn moves, as the games': a turn charging (no hit; `say`, the games' words), the hit the
+// turn after. Solar Beam at once in the sun (`sun`); Shadow Force and Phantom Force out of reach
+// while charging (`vanish`: moves miss it, as the games' semi-invulnerable turn; No Guard still
+// hits). A turn lost on the hit's turn: the charge is gone (lostTurn). None risen to it (a gift).
+// `side.charging`: the move it's charging.
+export const CHARGE = {
+  "Solar Beam": { say: "It took in sunlight!", sun: true },
+  "Shadow Force": { say: "It vanished instantly!", vanish: true },
+  "Phantom Force": { say: "It vanished instantly!", vanish: true },
+  "Freeze Shock": { say: "Cloaked in a freezing light!" },
+  "Ice Burn": { say: "Cloaked in freezing air!" },
+};
+export const charges = (name, weather = null) => !!CHARGE[name] && !(CHARGE[name].sun && weather === "sunny");
+// Its turn with `move` (a damaging one): true when it spends it charging (the hit next turn).
+export function chargeTurn(side, move, weather = null) {
+  if (side.charging === move?.name) { side.charging = null; return false; }
+  side.charging = null;
+  if (move?.risen || !charges(move?.name, weather)) return false;
+  side.charging = move.name;
+  return true;
+}
+// Out of reach this turn (Shadow Force charging): the other's move misses it.
+export const vanished = (side) => !!CHARGE[side?.charging]?.vanish;
 // The move it must use this turn, if one holds it (a rampage; a two-turn move's hit), else null.
 export const forcedMove = (side) => side?.rampage?.move ?? side?.charging ?? null;
 // Its turn lost before it could move: a rampage or a charge ends there (the games').
