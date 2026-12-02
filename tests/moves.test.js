@@ -408,3 +408,14 @@ test("the AI: False Swipe isn't a knock-out; another that is goes first", () => 
   const r = pickMove("212", "143", () => 0.5, { moves: ["False Swipe", "X-Scissor"], ai: true, dmgOf: (m) => (m.name === "False Swipe" ? 2 : 1), targetHp: 0.5 });
   assert.equal(r.name, "X-Scissor");
 });
+
+// False Swipe is for leaving it standing: it never rises to its type's top move (which could knock it out).
+test("False Swipe never rises, catching or not", () => {
+  for (const catching of [true, false]) {
+    for (let i = 0; i < 400; i++) {
+      const m = pickMove("807", "16", Math.random, { moves: ["False Swipe"], ai: true, dmgOf: () => 0.1, targetHp: 0.5, stages: {}, selfHp: 1, catching, koAt: 2 });
+      assert.equal(m.name, "False Swipe");
+      assert.ok(!m.risen);
+    }
+  }
+});

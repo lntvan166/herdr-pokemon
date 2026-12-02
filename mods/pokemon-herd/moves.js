@@ -315,10 +315,10 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
       // `how.immune`): as the games' AI (pokeemerald's AI_CheckBadMove), −10 like a type immunity.
       const e = how.immune?.({ ...m, eff: effOf(m) }) ? 0 : effOf(m), quick = (PRIORITY[m.name] ?? 0) > 0;
       const ko = e > 0 && !charges(m.name, how.weather) && !SPARES.has(m.name) && how.dmgOf(m) * (quick && how.slower ? BEST_ROLL : 1) >= (how.targetHp ?? 1); // (a two-turn move: no knock-out this turn; False Swipe never one)
-      keep[i] = ko || quick; // (one to finish it, or a quick one: kept as it is, not turned signature)
+      keep[i] = ko || quick || SPARES.has(m.name); // (one to finish it, or a quick one: kept as it is, not turned signature; False Swipe never rises: it's for leaving it standing)
       let sc = 100;
       if (e === 0) return sc - 10;
-      if (how.catching) { keep[i] = quick; if (over(m)) sc -= 10; }
+      if (how.catching) { keep[i] = quick || SPARES.has(m.name); if (over(m)) sc -= 10; }
       else if (ko) sc += quick ? 6 : 4;
       if (dmg[i] < best) sc -= 1;
       if (e >= 4) { if (rnd() < 0.3125) sc += 2; } else if (e > 1 && rnd() < 0.61) sc += 1;
