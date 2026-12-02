@@ -3390,7 +3390,8 @@ export default class PokemonHerd extends View {
         // Any other's size is only in the Box.
         .when(!v.pick.alpha && !!(v.sizeTag ??= recordSize(pokedex().sizes, v.pick) ?? ""), (el) => el.child(h_flex().absolute().left(0).w(sw).top(ground + 6).justify_center()
           .child(div().h(LABEL_H).px(5).rounded(4).flex().items_center().bg("#000000b0").text_size(10.5).font_bold().text_color("#ffd23f").child(`${v.sizeTag} · ${v.sizeTag === "XXL" ? "biggest" : "smallest"} yet`))))
-        .when(hp < 1, (el) => el.child(hpBar(mid))))
+        .when(hp < 1, (el) => el.child(hpBar(mid)))
+        .when(!!v.pick.status, (el) => el.child(statusTag(mid, headY - 6, v.pick.status)))) // (its status from a fight, kept as it walks on: easier to catch)
       // Hover: what it is; a click: its gift (once), then a ball, if you have one.
       .child(div().id(`visitor-hit-${v.id}-${leg}`).absolute().left(hit.left).top(hit.top).w(hit.w).h(hit.h).cursor_pointer()
         // Hovered (it walks under the pointer, so hover comes and goes): its tag stays up while

@@ -2568,3 +2568,20 @@ test("a wild one put to sleep in a fight lies still till it wakes", () => {
   assert.equal(st.visitor.halt, null, "the ball ends a nap");
   assert.equal(st.visitor.pick.asleep, false);
 });
+
+// Its status from a fight (paralysed…) stays as it walks on, and its tag with it: it's easier to catch.
+test("a wild one's status tag shows as it walks on, not only mid-fight", () => {
+  seed();
+  const st = view({ rows: 1, scale: 0.75 });
+  st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+  const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+  const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+  st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+  const now = Date.now();
+  st.visitor = { id: "wpar", pick: { dex: 25, hp: 0.6, status: "par" }, dir: "r", row: 0, from: 100, to: 1240, start: now - 2000, dur: 60000, x: 200, purse: 0, gift: "none", giftAt: now - 9000 };
+  K.texts.length = 0; st.render(cx);
+  assert.ok(K.texts.includes("PAR"), "PAR over it as it walks");
+  st.visitor.pick.status = null;
+  K.texts.length = 0; st.render(cx);
+  assert.ok(!K.texts.includes("PAR"));
+});
