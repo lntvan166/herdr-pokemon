@@ -2489,3 +2489,82 @@ test("hover cards: only the hovered one's card is built", () => {
   m.render(cx);
   assert.equal(built, 1, "the hovered one's only");
 });
+
+// A wild one a fight left asleep lies still where it was hit till it wakes (as the games'): each
+// ball that doesn't catch it one of its sleeping turns, its last waking it ("It woke up!"); left
+// alone 30 s, it wakes by itself. A nap (its own act) as before: a ball ends it.
+test("a wild one put to sleep in a fight lies still till it wakes", () => {
+  seed();
+  const b = H.store.get(ids.BAG_KEY);
+  H.store.set(ids.BAG_KEY, { ...b, items: { ...b.items, "poke-ball": 10 } });
+  const st = view({ rows: 1, scale: 0.75 });
+  st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+  const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+  const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+  st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+  st.tick(cx);
+  const t0 = Date.now();
+  // Its exchange just over: asleep, three turns to go.
+  const fresh = (id) => ({ id, pick: { dex: 143, hp: 0.6, status: "slp", sleep: 3 }, dir: "l", row: 0, from: 1000, to: -40, start: t0 - 5000, dur: 60000, x: 600, purse: 0, gift: "berry", giftAt: t0 - 10000,
+    fight: { x: 600, at: t0 - 4000, hitAt: t0 - 3500, until: t0 - 10, hp: 0.6, own: "t0" } });
+  st.visitor = fresh("zz");
+  st.visit(H.agents(), {}, null, t0, cx);
+  const v = st.visitor;
+  assert.equal(v.fight, null);
+  assert.equal(v.halt?.kind, "slp", "it lies still");
+  assert.equal(v.pick.asleep, undefined, "no nap bonus on top of its sleep's");
+  for (const dt of [1000, 5000, 15000]) { st.visit(H.agents(), {}, null, t0 + dt, cx); assert.equal(v.x, 600, `still at ${dt} ms`); assert.equal(v.halt?.kind, "slp"); }
+  st.render(cx);
+  // A ball that doesn't catch it: one turn gone, still asleep and still.
+  const rnd = Math.random;
+  const ball = () => { Math.random = () => 0.9999; try { st.throwAt(v); } finally { Math.random = rnd; } };
+  ball();
+  assert.ok(v.throw && !v.throw.caught && !v.throw.fled, "broke out, didn't run");
+  assert.equal(v.halt?.kind, "slp", "the ball doesn't end its sleep");
+  st.render(cx);
+  st.visit(H.agents(), {}, null, Date.now() + 10000, cx);
+  assert.equal(v.throw, null);
+  assert.equal(v.pick.sleep, 2);
+  assert.equal(v.halt?.kind, "slp", "still lying there");
+  assert.equal(v.x, 600);
+  ball(); st.visit(H.agents(), {}, null, Date.now() + 10000, cx);
+  assert.equal(v.pick.sleep, 1);
+  assert.equal(v.halt?.kind, "slp");
+  // Its last turn: it wakes and walks on.
+  ball(); const at = Date.now() + 10000; st.visit(H.agents(), {}, null, at, cx);
+  assert.equal(v.halt, null, "awake");
+  assert.equal(v.pick.status, null);
+  assert.equal(v.pick.sleep, 0);
+  assert.equal(v.woke?.at, at);
+  assert.equal(v.from, 600);
+  st.render(cx);
+  st.visit(H.agents(), {}, null, at + 2000, cx);
+  assert.ok(v.x < 600, "it walks on");
+
+  // Left alone: after 30 s it wakes by itself and walks on.
+  st.visitor = fresh("zz2");
+  const t1 = Date.now();
+  st.visit(H.agents(), {}, null, t1, cx);
+  const w = st.visitor;
+  assert.equal(w.halt?.kind, "slp");
+  st.visit(H.agents(), {}, null, t1 + 29000, cx);
+  assert.equal(w.halt?.kind, "slp", "still asleep at 29 s");
+  st.visit(H.agents(), {}, null, t1 + 30001, cx);
+  assert.equal(w.halt, null);
+  assert.equal(w.pick.status, null);
+  assert.ok(w.woke, "It woke up!");
+  st.visit(H.agents(), {}, null, t1 + 32000, cx);
+  assert.ok(w.x < 600, "walks on");
+
+  // A wild one not left asleep walks on at once, as before.
+  st.visitor = { ...fresh("up"), pick: { dex: 143, hp: 0.6 } };
+  st.visit(H.agents(), {}, null, Date.now(), cx);
+  assert.equal(st.visitor.halt ?? null, null);
+
+  // Its own nap: a ball ends it, as before.
+  const t2 = Date.now();
+  st.visitor = { id: "nap", pick: { dex: 143, hp: 1, asleep: true }, dir: "l", row: 0, from: 1000, to: -40, start: t2 - 5000, dur: 60000, x: 600, purse: 0, gift: "berry", giftAt: t2 - 10000, halt: { kind: "nap", x: 600, at: t2, until: t2 + 4000, icon: "zZ" } };
+  Math.random = () => 0.9999; try { st.throwAt(st.visitor); } finally { Math.random = rnd; }
+  assert.equal(st.visitor.halt, null, "the ball ends a nap");
+  assert.equal(st.visitor.pick.asleep, false);
+});

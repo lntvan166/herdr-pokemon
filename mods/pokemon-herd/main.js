@@ -457,6 +457,10 @@ const SETUP_NOTE_MS = 1400;
 const PRO_MS = 900; // Protean's "Protean: Grass", before its move's name (its move this much later)
 const SWAP_ROW = 6; // a Pokémon menu's Swap row: this many a line (58 + 4 px each, 400 wide)
 const HOVER_OPEN = 350, HOVER_CLOSE = 120; // a hover card: after resting this long; gone this long after leaving // a setup move's words (Swords Dance! Atk↑↑), this long
+// A wild one a fight left asleep: it lies still where it is (a "slp" stop) till it wakes, each ball
+// one of its sleeping turns, as the games'; untouched this long, it wakes by itself. Its "It woke
+// up!" over its head this long.
+const SLEEP_HALT_MS = 30000, WOKE_MS = 1600;
 const ITEM_TURN_MS = 700, ITEM_TURN_FRESH = 30000; // its turn after an item: this soon; an item this old, none
 function trainerFight() {
   const v = shared(VISITOR_KEY)?.v;
@@ -2221,12 +2225,18 @@ export default class PokemonHerd extends View {
         else if (v.trainer.fighter) v.trainer.nextAt = now + 500;
         return true;
       }
+      v.fight = null;
+      // Left asleep (its turns to sleep yet): it lies still where it was hit till it wakes, as the
+      // games' (balls thrown meanwhile: one of its turns each). A raid's boss: as before.
+      if (!v.raid && v.pick.status === "slp" && (v.pick.sleep ?? 0) > 0) {
+        v.halt = { kind: "slp", x: fx.x, at: now, until: now + SLEEP_HALT_MS, icon: ICON.nap };
+        return true;
+      }
       v.from = fx.x;
       v.start = now;
       v.dur = (Math.abs(v.to - v.from) / paceOf(v)) * 1000;
       v.walkFrom = undefined;
       v.leg = (v.leg ?? 0) + 1;
-      v.fight = null;
     }
     // A ball thrown: it holds still while the ball shakes; then caught (gone in a moment), or it
     // breaks out and walks on from there.
@@ -2239,6 +2249,19 @@ export default class PokemonHerd extends View {
       if (th.caught || th.fled) {
         if (th.caught && !th.saved) { th.saved = true; this.caught(v); }
         if (now >= end + 2500) { this.visitor = null; this.visitAt = this.honeyNext || this.legendNext ? now : this.visitAt > now ? this.visitAt : now + rand(every[0], every[1]) * 60000; this.honeyNext = false; }
+        return true;
+      }
+      // Asleep, lying still: the ball took one of its turns; its last, it wakes and walks on.
+      if (v.halt?.kind === "slp") {
+        v.throw = null;
+        v.pick.sleep = Math.max(0, (v.pick.sleep ?? 0) - 1);
+        if (v.pick.sleep > 0) return true;
+        this.wake(v, now, th.x);
+        v.from = th.x;
+        v.start = now;
+        v.dur = (Math.abs(v.to - v.from) / paceOf(v)) * 1000;
+        v.walkFrom = undefined;
+        v.leg = (v.leg ?? 0) + 1;
         return true;
       }
       v.from = th.x;
@@ -2330,6 +2353,7 @@ export default class PokemonHerd extends View {
       const h = v.halt;
       v.halt = null;
       v.pick.asleep = false;
+      if (h.kind === "slp") this.wake(v, now, h.x); // (asleep this long untouched: it wakes by itself)
       if (h.kind === "trainer") { if (v.trainer?.tower) this.towerEnd(now, "left waiting"); else this.trainerLeave(v, now); return true; } // waited long enough: it goes
       if (h.kind === "trainerLeave") { v.dir = "r"; v.to = this.width + OFF; } // off to the right, out of the strip
       if (h.kind === "tease") { v.speedK = FLEE_SPEED; v.fleeUntil = now + 2500; } // off it runs, laughing
@@ -2384,7 +2408,8 @@ export default class PokemonHerd extends View {
     // (And one now and then, WALK_REDRAW: a strip that's shown draws it, so one not drawn for
     // longer than LOST_FRAMES really was hidden: render sets it off again from where it is.)
     const hovered = this.visitorHover?.id === v.id && now < this.visitorHover.until;
-    return turned || now - v.start < 600 || hovered || now - (this.drawnAt ?? 0) > WALK_REDRAW;
+    const waking = !!v.woke && now - v.woke.at < WOKE_MS + 300; // (its "It woke up!" rising and fading)
+    return turned || now - v.start < 600 || hovered || waking || now - (this.drawnAt ?? 0) > WALK_REDRAW;
   }
 
   // A Pokémon's body (its box SLOT wide, `body` inside) with the blows landing on it (`blows`:
@@ -3015,6 +3040,14 @@ export default class PokemonHerd extends View {
     if (BAIT[v.throw?.bait]?.double) { v.extra = pickup(); saveBag(addItem(bag(), v.extra)); }
   }
 
+  // A wild one asleep from a fight wakes: its status gone, "It woke up!" over its head.
+  wake(v, now, x) {
+    v.halt = null;
+    v.pick.status = null;
+    v.pick.sleep = 0;
+    v.woke = { at: now, x };
+  }
+
   // A ball thrown at the visitor (the best one for it in the Bag): it stops, the ball shakes.
   throwAt(v) {
     // Not one already gone (a click on an old element of it): the ball would be spent for nothing.
@@ -3033,7 +3066,10 @@ export default class PokemonHerd extends View {
     const f = clamp((now - v.start) / v.dur, 0, 1);
     // Stopped for its act (asleep: the ball's likelier), where it stopped; the ball ends the act.
     v.throw = { ball, bait, at: now, x: v.halt ? v.halt.x : v.from + (v.to - v.from) * f, ...throwBall(ball, v.pick, Math.random, bait, { throws: (v.throws ?? 1) - 1, night: isNight(), catchMul: perkNow().catchMul }) };
-    if (v.halt) { v.halt = null; v.pick.asleep = false; }
+    // (Asleep from a fight: it lies there still, the ball one of its turns, its sleep's odds kept;
+    // and asleep, it can't run off.)
+    if (v.halt?.kind === "slp") v.throw.fled = false;
+    else if (v.halt) { v.halt = null; v.pick.asleep = false; }
     // Caught: into the Box now, as the ball decides it; the shakes are only for show (the strip
     // could drop the visitor meanwhile: an update reloading it, the window narrowed, Visitors off).
     if (v.throw.caught) { v.throw.saved = true; this.caught(v); }
@@ -3290,9 +3326,12 @@ export default class PokemonHerd extends View {
     // A trainer's Pokémon that just won (one of yours down to it): it cheers (Dance or Hop).
     const cheering = !!v.trainer?.gloat && now - v.trainer.gloat < WIN_SAY_MS;
     const pose = (cheering && halt ? meta.react?.Dance ?? meta.react?.Hop : null)
-      ?? (halt ? (halt.kind === "nap" ? meta.sleep ?? meta.idleD : meta[`idle${halt.face ?? (v.dir === "r" ? "R" : "L")}`]) ?? s : s);
+      ?? (halt ? (halt.kind === "nap" || halt.kind === "slp" ? meta.sleep ?? meta.idleD : meta[`idle${halt.face ?? (v.dir === "r" ? "R" : "L")}`]) ?? s : s);
     // (A trainer's ❗: as it spots you, till its first battle; not over every pause between blows.)
     const actIcon = halt ? (halt.kind === "trainer" && v.trainer?.fought ? null : halt.icon ?? ICON[halt.kind]) : v.fleeUntil > now ? ICON.tease : v.act?.kind === "dash" && now - v.start < 2500 ? ICON.dash : null;
+    // Woken from its sleep (a fight's): "It woke up!" over its head where it woke, a moment.
+    const wk = v.woke;
+    if (wk && now >= wk.at && now < wk.at + WOKE_MS) root.child(fxWord(`woke-${v.id}-${wk.at}`, [SKIP_SAY.wake, STATUS_COLOR.slp], wk.x, wordTop(headY, 16), this.fxFirst(`woke-${v.id}-${wk.at}`) ? 0 : now < wk.at + WOKE_MS - 260 ? 1 : 2));
     if (v.blink && now - v.blink.at < 600) {
       // Teleported: a pink flash where it was and where it is.
       for (const [k, x] of [["a", v.blink.from], ["b", v.blink.to]]) root.child(fxBurst(`blink-${v.id}-${v.blink.at}-${k}`, MOVE.psychic, 0.6, x, Math.round((headY + ground) / 2), this.fxFirst(`blink-${v.id}-${v.blink.at}-${k}`), v.blink.at % 9973));
