@@ -204,3 +204,29 @@ test("a spar: a sleep move puts it to sleep; asleep it loses its turns; seeded, 
   assert.ok(notes.includes("Spore!"), notes.join(" / "));
   assert.ok(notes.includes("It fell asleep!"));
 });
+
+// Plasma Fists, as the games': its hit done, every Normal move still to come that turn is Electric
+// (Ion Deluge). Headlong Rush lowers its user's Defense and Sp. Def by one, as Close Combat.
+test("Plasma Fists turns the rest of the turn's Normal moves Electric; Headlong Rush lowers its own Def and Sp. Def", async () => {
+  const { SIG_SELF } = await import("../mods/pokemon-herd/sig-moves.js");
+  assert.deepEqual(SIG_SELF["Headlong Rush"], [1, [["def", -1], ["spd", -1]]]);
+  const seeded = (s) => () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  const force = (name) => (m) => m; // (moves come from each side's own four below)
+  let seen = 0;
+  for (let s = 1; s <= 60 && !seen; s++) {
+    // Zeraora (faster) with Plasma Fists only; a slow Snorlax with Body Slam only.
+    const r = sparTurns({ key: "807", moves: ["Plasma Fists"] }, { key: "143", moves: ["Body Slam"] }, seeded(s), force(), null, { rounds: 3 });
+    const turns = r.turns.filter((t) => t.move);
+    for (let i = 0; i + 1 < turns.length; i++) {
+      if (turns[i].by === "a" && turns[i].move.name === "Plasma Fists" && !turns[i].move.miss && turns[i + 1].by === "b") {
+        assert.equal(turns[i + 1].move.name, "Body Slam");
+        assert.equal(turns[i + 1].move.type, "electric", "Body Slam after Plasma Fists: Electric");
+        seen++;
+      }
+    }
+  }
+  assert.ok(seen > 0, "a Plasma Fists then a Body Slam in one turn");
+  // Without it, Body Slam stays Normal.
+  const r = sparTurns({ key: "6", moves: ["Flamethrower"] }, { key: "143", moves: ["Body Slam"] }, seeded(5), (m) => m, null, { rounds: 2 });
+  for (const t of r.turns) if (t.move?.name === "Body Slam") assert.equal(t.move.type, "normal");
+});

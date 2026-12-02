@@ -102,9 +102,11 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = n
     const pa = (PRIORITY[moves.a.name] ?? 0) + quickClaw(ab.a, rnd), pb = (PRIORITY[moves.b.name] ?? 0) + quickClaw(ab.b, rnd), sa = speed("a"), sb = speed("b"); // (Quick Claw)
     const first = pa !== pb ? (pa > pb ? "a" : "b") : sa > sb ? "a" : sb > sa ? "b" : rnd() < 0.5 ? "a" : "b";
     let flinched = false;
+    let ionDeluge = false; // (Plasma Fists landed this turn: the Normal moves after it are Electric, as the games' Ion Deluge)
     for (const by of [first, other(first)]) {
       if (over()) break;
       const to = other(by), me = st[by];
+      if (ionDeluge && moves[by].type === "normal") moves[by] = { ...moves[by], type: "electric" };
       // Asleep (abilities.js statusSkip): its turns counted down, no roll; it wakes and moves.
       let woke = false;
       if (me.status === "slp") { if (statusSkip(me, rnd) === "slp") { turns.push({ by, skip: "slp" }); continue; } woke = true; }
@@ -143,6 +145,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather = n
       ab[by].hp = hp[by]; ab[to].hp = hp[to];
       const r = onHit(ab[by], ab[to], move0, { weather, missRate: move0.missRate ?? missOf(move0.name) }, rnd);
       const move = { ...move0, type: r.type, miss: r.miss, crit: r.crit };
+      if (move.name === "Plasma Fists" && !move.miss) ionDeluge = true;
       const d = damage(att.key, def.key, rnd, { mul: r.mul, type: move.type, alphaAttacker: !!att.alpha, alphaTarget: !!def.alpha, shadowAttacker: !!att.shadow, shadowTarget: !!def.shadow,
         ...moveHow(move), ctx: { na: att.nature, nb: def.nature, ea: att.effort, eb: def.effort, ...(ab[to].typeAs ? { tt: [ab[to].typeAs] } : {}) } }); // (Protean: hit as the type it became)
       // Stat stages: its attacking stat's, the other's defending stat's; a burn halves its physical moves.
