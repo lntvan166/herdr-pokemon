@@ -16,7 +16,7 @@ import { SELF_STAGES as GEN_SELF, RECOIL as GEN_RECOIL } from "./move-stages.js"
 import { SIG_SELF, SIG_RECOIL } from "./sig-moves.js";
 const SELF_STAGES = { ...GEN_SELF, ...SIG_SELF }, RECOIL = { ...GEN_RECOIL, ...SIG_RECOIL }; // (and the newer signature moves')
 import { MEGA_ABILITIES, FORM_ABILITIES } from "./mega-abilities.js";
-import { FIXED_MOVES } from "./more-moves.js";
+import { FIXED_MOVES, WEIGHT } from "./more-moves.js";
 import { SPECIES_ABILITIES, ABILITY_KEYS, ABILITY_NAMES, ABILITY_TEXTS, MOVE_FLAGS } from "./ability-data.js";
 
 const INDEX = new Map(ABILITY_KEYS.map((k, i) => [k, i]));
@@ -420,6 +420,66 @@ export const CHARGE = {
   "Ice Burn": { say: "Cloaked in freezing air!" },
 };
 const RAINY = new Set(["rain", "storm"]);
+// ---- The counters, weight and the status moves that fit a battle of two (more-moves.js ODD_MOVES) ----
+// Its weight, hectograms (more-moves.js WEIGHT: 69 is 6.9 kg), by its key's dex (a form as its species); 0 unknown.
+export const weightOf = (key) => WEIGHT[parseInt(key, 10)] || 0;
+// Low Kick, Grass Knot: by the target's weight (kg: under 10 20, 25 40, 50 60, 100 80, 200 100, else
+// 120); Heavy Slam, Heat Crash: by its weight over the target's (×5 120, ×4 100, ×3 80, ×2 60, else 40).
+export const weightPower = (hg) => { const kg = hg / 10; return kg < 10 ? 20 : kg < 25 ? 40 : kg < 50 ? 60 : kg < 100 ? 80 : kg < 200 ? 100 : 120; };
+export const ratioPower = (self, target) => { const r = self / Math.max(1, target); return r >= 5 ? 120 : r >= 4 ? 100 : r >= 3 ? 80 : r >= 2 ? 60 : 40; };
+// The counters, as the games': what it took this turn from the other's hit, returned (Counter ×2 a
+// physical one, Mirror Coat ×2 a special one, Metal Burst and Comeuppance ×1.5 either), as a share of
+// health (not the damage formula); nothing taken that way, it fails. Counter, Mirror Coat move last
+// (PRIORITY −5); Metal Burst, Comeuppance at its own Speed, so only when it's hit first.
+export const COUNTER = { Counter: { mul: 2, kind: "physical" }, "Mirror Coat": { mul: 2, kind: "special" }, "Metal Burst": { mul: 1.5 }, Comeuppance: { mul: 1.5 } };
+// `took`: { dmg (its own health's share lost), physical } the other's hit on it this turn, or null;
+// `ratio`: its max HP over the target's (trainer.js hpRatio). Its share of the target's health; 0 none.
+export function counterShare(name, took, ratio = 1) {
+  const c = COUNTER[name];
+  if (!c || !took || !(took.dmg > 0) || (c.kind && (c.kind === "physical") !== !!took.physical)) return 0;
+  return c.mul * took.dmg * ratio;
+}
+// Status moves that do something here (no team, no side, no switching: hazards, screens, Trick Room,
+// Substitute, Encore, Taunt, Baton Pass left out): healing half its health (Synthesis, Morning Sun,
+// Moonlight ⅔ in sun, ¼ in rain, snow or sand; Shore Up ⅔ in sand), Rest (healed in full and its
+// status gone, asleep two turns), Protect and Detect (the other's move blocked this turn: priority
+// +4; used again in a row, a third as likely each time), and the weather for WEATHER_TURNS turns in
+// this battle (over the strip's).
+export const UTILITY = {
+  Recover: { heal: 0.5 }, Roost: { heal: 0.5 }, "Soft-Boiled": { heal: 0.5 }, "Slack Off": { heal: 0.5 }, "Milk Drink": { heal: 0.5 }, "Heal Order": { heal: 0.5 },
+  Synthesis: { heal: "sun" }, "Morning Sun": { heal: "sun" }, Moonlight: { heal: "sun" }, "Shore Up": { heal: "sand" },
+  Rest: { rest: true }, Protect: { protect: true }, Detect: { protect: true },
+  "Rain Dance": { weather: "rain" }, "Sunny Day": { weather: "sunny" }, Sandstorm: { weather: "sand" }, Snowscape: { weather: "snow" },
+};
+export const WEATHER_TURNS = 5;
+export const WEATHER_SAY = { rain: "It started to rain!", sunny: "The sunlight turned harsh!", sand: "A sandstorm kicked up!", snow: "It started to snow!" };
+const sameWeather = (a, b) => a === b || (a === "rain" && RAINY.has(b));
+// Its share of health back (Recover ½; Synthesis by the weather), before what it lacks.
+export function healShare(name, weather = null) {
+  const h = UTILITY[name]?.heal;
+  if (h === "sun") return weather === "sunny" ? 2 / 3 : RAINY.has(weather) || weather === "snow" || weather === "sand" ? 1 / 4 : 1 / 2;
+  if (h === "sand") return weather === "sand" ? 2 / 3 : 1 / 2;
+  return typeof h === "number" ? h : 0;
+}
+const NO_REST = new Set(["insomnia", "vital-spirit", "sweet-veil", "comatose", "purifying-salt"]);
+// One used (it didn't fail: moveFails), on `side` (its own: protectRun): { heal (its share back), rest,
+// protect (true: protected this turn; false: failed, used again in a row), weather (its id), say }.
+// `c`: { hp (its health now), weather (as it is now) }.
+export function useUtility(side, move, c = {}, rnd = Math.random) {
+  const u = UTILITY[move?.name];
+  if (!u) return null;
+  const hp = c.hp ?? 1;
+  if (u.heal) { const h = Math.max(0, Math.min(1 - hp, healShare(move.name, c.weather))); return { heal: h, say: `Healed! +${Math.round(h * 100)}%` }; }
+  if (u.rest) return { heal: 1 - hp, rest: true, say: "It slept and became healthy!" };
+  if (u.protect) {
+    const run = side.protectRun ?? 0, ok = run === 0 || rnd() < 1 / 3 ** run;
+    side.protectRun = ok ? run + 1 : 0;
+    return ok ? { protect: true, say: "It protected itself!" } : { protect: false, say: "But it failed!" };
+  }
+  return { weather: u.weather, say: WEATHER_SAY[u.weather] };
+}
+// A move the other's Protect stops: one aimed at it (a blow, a status), not its own (Swords Dance, Recover).
+export const blockedBy = (side, move) => !!side?.protecting && !!move && !(move.status && !move.inflict);
 export const charges = (name, weather = null) => !!CHARGE[name] && !(CHARGE[name].sun && weather === "sunny") && !(CHARGE[name].rain && RAINY.has(weather));
 // Its turn with `move` (a damaging one): true when it spends it charging (the hit next turn).
 // (Its stage up as it charges, `boost`: on `side.st`, as a setup move's.)
@@ -457,9 +517,17 @@ export function moveFails(move, c = {}) {
   if (n === "Poltergeist" && c.targetItem !== undefined && !c.targetItem) return "item";
   if (n === "Synchronoise" && c.selfTypes && c.targetTypes && !c.selfTypes.some((t) => c.targetTypes.includes(t))) return "type";
   if ((SELF_KO.has(n) || n === "Mind Blown") && c.damp) return "damp";
+  // The counters: not hit that way this turn (`took`: the other's hit on it, null none; unknown, guessing: no).
+  if (COUNTER[n] && c.took !== undefined && !counterShare(n, c.took)) return "counter";
+  // Healing at full health; Rest asleep already or kept awake (Insomnia); the weather it is already.
+  const u = UTILITY[n];
+  if (u && (u.heal || u.rest) && c.selfHp !== undefined && c.selfHp >= 0.999) return "full";
+  if (u?.rest && (c.selfStatus === "slp" || NO_REST.has(c.selfAb))) return "rest";
+  if (u?.weather && c.weather !== undefined && sameWeather(u.weather, c.weather)) return "weather";
   return "";
 }
-export const FAIL_SAY = { first: "But it failed!", focus: "It lost its focus and couldn't move!", awake: "But it failed!", snore: "But it failed!", resort: "But it failed!", type: "But it failed!", item: "But it failed!", damp: "Damp! It can't explode!" };
+export const FAIL_SAY = { first: "But it failed!", focus: "It lost its focus and couldn't move!", awake: "But it failed!", snore: "But it failed!", resort: "But it failed!", type: "But it failed!", item: "But it failed!", damp: "Damp! It can't explode!",
+  counter: "But it failed!", full: "Its HP is full!", rest: "But it failed!", weather: "But it failed!", protect: "It protected itself!" };
 // Its types as they are now: Protean's one (`typeAs`), or its own less the one Burn Up or Double
 // Shock took (`lost`; none left, typeless: every type neutral on it).
 export const typesNow = (side, types) => (side?.typeAs ? [side.typeAs] : side?.lost ? types.filter((t) => t !== side.lost) : types);
@@ -498,6 +566,10 @@ export function powerNow(move, c = {}) {
     // the target's (×4 150, ×3 120, ×2 80, faster 60, else 40). (`selfSpeed`, `targetSpeed`.)
     case "Gyro Ball": return Math.min(150, Math.floor((25 * (c.targetSpeed ?? 1)) / Math.max(1, c.selfSpeed ?? 1)) + 1);
     case "Electro Ball": { const r = (c.selfSpeed ?? 1) / Math.max(1, c.targetSpeed ?? 1); return r >= 4 ? 150 : r >= 3 ? 120 : r >= 2 ? 80 : r >= 1 ? 60 : 40; }
+    // Low Kick, Grass Knot by the target's weight; Heavy Slam, Heat Crash by the two's (`selfWeight`,
+    // `targetWeight`: hectograms, weightOf). Unknown: as it was given.
+    case "Low Kick": case "Grass Knot": return c.targetWeight ? weightPower(c.targetWeight) : p;
+    case "Heavy Slam": case "Heat Crash": return c.selfWeight && c.targetWeight ? ratioPower(c.selfWeight, c.targetWeight) : p;
   }
   return p;
 }

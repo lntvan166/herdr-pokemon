@@ -12,7 +12,7 @@ import { effectOn, effectOnTypes, typesOf, gameDamage, isPhysicalKey, statsFull,
 import { sizeMiss } from "./weather.js";
 import { MOVE_FLAGS } from "./ability-data.js";
 import { SETUP, SETUP_NAMES, SETUP_LEARNS, STATUS_MOVES, STATUS_NAMES, STATUS_LEARNS, RECHARGE } from "./move-stages.js";
-import { canStatus, charges, SPARES, SELF_KO, HALF_COST } from "./abilities.js";
+import { canStatus, charges, SPARES, SELF_KO, HALF_COST, COUNTER, UTILITY, healShare, fastInWeather } from "./abilities.js";
 import { SIG_MOVES, SIG_DRAIN } from "./sig-moves.js";
 
 export const MOVES = {
@@ -127,6 +127,7 @@ export const exclusiveOf = (attacker) => {
 export const PRIORITY = { "Ice Shard": 1, "Sucker Punch": 1, "Quick Attack": 1, "Mach Punch": 1, "Bullet Punch": 1, "Aqua Jet": 1, "Shadow Sneak": 1,
   "Vacuum Wave": 1, "Accelerock": 1, "Water Shuriken": 1, "Thunderclap": 1, "Extreme Speed": 2, // (first whatever the Speed)
   "Fake Out": 3, "First Impression": 2, // (moves.js ODD: only on its first turn out, abilities.js moveFails)
+  "Protect": 4, "Detect": 4, "Counter": -5, "Mirror Coat": -5, // (abilities.js UTILITY, COUNTER: first to shield, last to return a blow)
   "Vital Throw": -1, "Beak Blast": -3, "Focus Punch": -3, "Avalanche": -4, "Revenge": -4, "Circle Throw": -6, "Dragon Tail": -6 }; // (last whatever the Speed)
 // Never twice in a row, as the games' (Gigaton Hammer, Blood Moon): pickMove `how.last`.
 export const NO_REPEAT = new Set(["Gigaton Hammer", "Blood Moon"]);
@@ -152,7 +153,7 @@ export function weatherMiss(name, weather) {
 }
 export const weatherPower = (name, weather) => ((name === "Solar Beam" || name === "Solar Blade") && (RAINY.has(weather) || weather === "snow") ? 0.5 : EXCLUSIVE[name]?.sun && weather === "sunny" ? 1.5 : 1); // (Hydro Steam: stronger in the sun)
 // Weather Ball, as the games': in rain a Water move, in the sun Fire, in snow Ice, twice as strong (100).
-export const WEATHER_BALL = { rain: "water", storm: "water", sunny: "fire", snow: "ice" };
+export const WEATHER_BALL = { rain: "water", storm: "water", sunny: "fire", snow: "ice", sand: "rock" }; // (sand: a Sandstorm's, abilities.js UTILITY)
 export const PICK_SHARP = 3; // how strongly it favours its best move: chance ∝ damage^PICK_SHARP
 export const STAB = 1.5; // a move of its own type (same-type attack bonus)
 
@@ -161,7 +162,8 @@ export const STAB = 1.5; // a move of its own type (same-type attack bonus)
 // without the battle to go by; abilities.js powerNow has it as it stands.)
 export const ODD_VARY = 60;
 export const isOdd = (name) => Object.hasOwn(ODD_MOVES, name ?? "");
-export const powerOf = (name) => name === "Struggle" ? 50 : SETUP[name] || STATUS_MOVES[name] || isFixed(name) ? 0 : isOdd(name) ? ODD_MOVES[name][2] || ODD_VARY : EXCLUSIVE[name]?.power ?? MULTI_POWER[name] ?? MOVE_POWER[name] ?? 80; // (a multi-hit one: all its hits)
+// (A counter, Counter: what it took, returned; a status move with a rule of its own, Recover: none.)
+export const powerOf = (name) => name === "Struggle" ? 50 : SETUP[name] || STATUS_MOVES[name] || isFixed(name) || COUNTER[name] || UTILITY[name] ? 0 : isOdd(name) ? ODD_MOVES[name][2] || ODD_VARY : EXCLUSIVE[name]?.power ?? MULTI_POWER[name] ?? MOVE_POWER[name] ?? 80; // (a multi-hit one: all its hits)
 // Each type's strongest move by its power in the games (MOVES and MORE_MOVES; a tie, its own list's
 // first): what a move rises to, 1 in 8 (pickMove), sure to hit. Zap Cannon, High Jump Kick, Brave
 // Bird, Foul Play, Double Iron Bash where those beat the type's own (Thunder, Close Combat…).
@@ -186,7 +188,8 @@ const setupEntry = (name) => ({ type: SETUP[name][0], name, physical: false, sta
 export const setupOf = (attacker) => [...(SETUP_LEARNS[parseInt(attacker, 10)] ?? []).map((i) => setupEntry(SETUP_NAMES[i])), ...(STATUS_LEARNS[parseInt(attacker, 10)] ?? []).map((i) => statusEntry(STATUS_NAMES[i])), ...fixedOf(attacker), ...oddOf(attacker)];
 // Moves with a rule of their own (Fly, Hyper Beam, Fake Out, Explosion: more-moves.js ODD_MOVES), those
 // its species learns, as entries ({ odd: true }); taught, as fixed damage is (never in its own four).
-export const oddOf = (attacker) => (ODD_LEARNS[parseInt(attacker, 10)] ?? []).map((i) => { const n = ODD_NAMES[i], f = ODD_MOVES[n]; return { type: f[0], name: n, physical: f[1], odd: true }; });
+// (A status one, Recover, Protect, Rain Dance: abilities.js UTILITY, as a status move, `utility`.)
+export const oddOf = (attacker) => (ODD_LEARNS[parseInt(attacker, 10)] ?? []).map((i) => { const n = ODD_NAMES[i], f = ODD_MOVES[n]; return UTILITY[n] ? { type: f[0], name: n, physical: false, odd: true, status: true, utility: true, stages: [] } : { type: f[0], name: n, physical: f[1], odd: true }; });
 // Fixed-damage moves (Super Fang, Seismic Toss, Night Shade: more-moves.js FIXED_MOVES), those its
 // species learns, as entries ({ fixed: true }); taught, as status moves are.
 export const fixedOf = (attacker) => (FIXED_LEARNS[parseInt(attacker, 10)] ?? []).map((i) => { const n = FIXED_NAMES[i], f = FIXED_MOVES[n]; return { type: f[0], name: n, physical: f[1], fixed: true }; });
@@ -274,6 +277,40 @@ function setupScore(m, how, set, rnd, canKO = false) {
   if (ups.some(([s]) => s === "spe") && how.slower && rnd() >= 0.5) sc += 1;
   return sc;
 }
+// A status move with a rule of its own's score (abilities.js UTILITY), as the games' trainer AI
+// (pokeemerald's AI_CV_Heal, AI_CV_Protect, AI_CV_RainDance and the like): never (80) when it can
+// knock the other out now.
+// Healing: never at full health or above 70%, nor when the other's best hit would knock it out even
+// healed (`how.foeBest`); at half or less +3 (9 in 10), else −1. Rest −1 (two turns asleep), +2 with a
+// status to cure.
+// Protect: never used the turn before (`how.protectRun`), catching, or on one that won't attack
+// (asleep, frozen, resting: `how.foeIdle`); +1 on one its burn or poison wears down, else −2 3 times in 4.
+// Weather: never catching, threatened, or with nothing of its own it helps (a move of a type the
+// weather boosts, Thunder or Solar Beam's rule, Weather Ball, Swift Swim and the like); else from
+// 100, +1 on its first turn (half the time).
+function utilityScore(m, how, set, rnd, canKO) {
+  const u = UTILITY[m.name], hp = how.selfHp ?? 1;
+  if (canKO) return 80;
+  if (u.heal || u.rest) {
+    const gain = u.rest ? 1 - hp : Math.min(1 - hp, healShare(m.name, how.weather));
+    if (hp >= 0.999 || hp > 0.7 || (how.foeBest ?? 0) >= hp + gain) return 80;
+    let sc = 100;
+    if (hp <= 0.5) { if (rnd() < 0.9) sc += 3; } else sc -= 1;
+    if (u.rest) sc += how.selfStatus && how.selfStatus !== "slp" ? 1 : -1;
+    return sc;
+  }
+  if (u.protect) {
+    if (how.catching || (how.protectRun ?? 0) > 0 || how.foeIdle) return 80;
+    if (how.targetStatus === "brn" || how.targetStatus === "psn") return 101;
+    return rnd() < 0.75 ? 98 : 100;
+  }
+  if (how.catching || how.threatened) return 80;
+  const w = u.weather, BOOSTS = { rain: ["water", "electric", "bug"], sunny: ["fire", "grass", "ground"], snow: ["ice", "steel", "rock"], sand: ["rock", "ground", "steel"] }[w] ?? [];
+  const helps = set.some((x) => !x.status && (BOOSTS.includes(x.type) || x.name === "Weather Ball" || (w === "rain" && ["Thunder", "Hurricane", "Electro Shot"].includes(x.name)) || (w === "sunny" && ["Solar Beam", "Solar Blade"].includes(x.name)) || (w === "snow" && x.name === "Blizzard")))
+    || fastInWeather({ ab: how.selfAb ?? "" }, w);
+  if (!helps) return 80;
+  return 100 + (how.first && rnd() < 0.5 ? 1 : 0);
+}
 // A best damage roll against the average (trainer.js gameDamage: 0.85–1.0, 0.925 on average).
 const BEST_ROLL = 1 / 0.925;
 export function pickMove(attacker, target, rnd = Math.random, how = {}) {
@@ -323,7 +360,7 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
     const plainKO = set.some((m) => !m.status && !drastic(m) && !SPARES.has(m.name) && !how.fails?.(m) && !charges(m.name, how.weather) && !how.immune?.({ ...m, eff: effOf(m) }) && effOf(m) > 0 && how.dmgOf(m) >= (how.targetHp ?? 1));
     const selfHp = how.selfHp ?? 1;
     const score = set.map((m, i) => {
-      if (m.status) { keep[i] = true; return m.inflict ? inflictScore(m, how, target, rnd, canKO) : setupScore(m, how, set, rnd, canKO); }
+      if (m.status) { keep[i] = true; if (how.fails?.(m)) return 90; return m.utility ? utilityScore(m, how, set, rnd, canKO) : m.inflict ? inflictScore(m, how, target, rnd, canKO) : setupScore(m, how, set, rnd, canKO); }
       // Its target's ability making nothing of it (Levitate on a Ground move, Water Absorb…:
       // `how.immune`): as the games' AI (pokeemerald's AI_CheckBadMove), −10 like a type immunity.
       const e = how.immune?.({ ...m, eff: effOf(m) }) ? 0 : effOf(m), quick = (PRIORITY[m.name] ?? 0) > 0;
@@ -334,6 +371,8 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
       // One that would fail now (Fake Out past its first turn, Dream Eater on one awake, Focus Punch
       // about to be hit, Poltergeist on one holding nothing: abilities.js moveFails): −10, as nothing.
       if (how.fails?.(m)) return sc - 10;
+      // A counter (Counter, Mirror Coat) with nothing to return (`how.dmgOf`: the other won't hit it first that way): nothing.
+      if (COUNTER[m.name] && !(dmg[i] > 0)) return sc - 10;
       // Catching: never a one-hit KO or a self-KO. Else a self-KO only to finish it or as its last act
       // (a third of its health or less), as the games' AI; a one-hit KO never "finishes" (30%).
       if (drastic(m) && how.catching) return sc - 10;
@@ -367,7 +406,7 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
     weights = score.map((sc) => (sc === top ? 1 : 0));
     how = { ...how, keep };
   } else if (how.random) weights = set.map(() => 1);
-  else weights = set.map((m) => (m.status || drastic(m) || how.fails?.(m) ? 0 : exp(m) ** PICK_SHARP)); // what it'd do, times how sure it is to hit (no setup: that's the AI's)
+  else weights = set.map((m) => (m.status || drastic(m) || COUNTER[m.name] || how.fails?.(m) ? 0 : exp(m) ** PICK_SHARP)); // what it'd do, times how sure it is to hit (no setup: that's the AI's)
   const total = weights.reduce((x, y) => x + y, 0);
   let r = rnd() * total, k = 0;
   // (None weighed, every one doing nothing: the first that is neither drastic nor failing, if any.)
@@ -376,7 +415,7 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   // A setup move: no damage, its stats up (main.js, spar.js).
   if (base.status) {
     const missRate = base.inflict ? missOf(base.name) : 0;
-    return { type: base.type, name: base.name, status: true, stages: base.stages, ...(base.inflict ? { inflict: base.inflict } : {}), physical: false, ultimate: false, crit: false, miss: !!missRate && rnd() < missRate, stab: false, power: 0, mul: 0, eff: 1, missRate };
+    return { type: base.type, name: base.name, status: true, stages: base.stages, ...(base.inflict ? { inflict: base.inflict } : {}), ...(base.utility ? { utility: true } : {}), physical: false, ultimate: false, crit: false, miss: !!missRate && rnd() < missRate, stab: false, power: 0, mul: 0, eff: 1, missRate };
   }
   const ex = base.exclusive ? EXCLUSIVE[base.name] : null;
   const roll = rnd();

@@ -2639,7 +2639,7 @@ test("a wild fight: a Choice Scarf locks yours in Spore when Spore is its first 
 
 // The moves with a rule of their own (abilities.js moveFails, SELF_KO) in a wild fight, as in spars:
 // Dream Eater on one awake fails, no blow; Explosion knocks its own user out, hit or miss.
-const wildOnce = (dex, moves, wild) => {
+const wildOnce = (dex, moves, wild, own = {}) => {
   seed();
   setPanes({ ...H.store.get(ids.MOD).panes, p1: { dex, jobs: 1, mega: "off", moves, abil: 0 } });
   const st = view({ rows: 1, scale: 0.75 });
@@ -2650,7 +2650,7 @@ const wildOnce = (dex, moves, wild) => {
   st.tick(cx);
   const now = Date.now();
   st.visitor = { id: `w${dex}`, pick: { dex: wild, hp: 0.8, abil: 0 }, dir: "l", row: 0, from: 800, to: -40, start: now - 2000, dur: 60000, x: 800, purse: 0, gift: "none", giftAt: now - 9000 };
-  Object.assign(st.mons.t1, { x: 760, moving: false, react: null, restUntil: 0, battleUntil: 0, sparNotes: [] });
+  Object.assign(st.mons.t1, { x: 760, moving: false, react: null, restUntil: 0, battleUntil: 0, sparNotes: [], ...own });
   st.dropAt = { addr: "t1", dizzy: false };
   st.tick(cx);
   return st.visitor;
@@ -2663,4 +2663,34 @@ test("a wild fight: Dream Eater on one awake fails; Explosion knocks out its own
   const ex = wildOnce(74, ["Explosion"], 16);
   assert.equal(ex.fight?.ownMove?.name, "Explosion");
   assert.ok(ex.fight.ownRecoil?.fainted, "it fainted");
+});
+
+// Batch C in a wild fight (abilities.js UTILITY, COUNTER), as in spars: Protect blocks its blow;
+// Counter returns twice the physical hit it took; Recover at full health fails; Rain Dance makes the
+// battle's weather for 5 exchanges, this one counted (v.wx).
+test("a wild fight: Protect blocks its blow; Counter returns it; Recover at full fails; Sunny Day sets the weather", async () => {
+  const pr = wildOnce(9, ["Protect"], 68);
+  assert.equal(pr.fight?.ownMove?.name, "Protect");
+  assert.equal(pr.fight.back?.text, "It protected itself!");
+  assert.equal(pr.fight.back.dmg, 0);
+  const co = wildOnce(202, ["Counter"], 68);
+  assert.equal(co.fight?.ownMove?.name, "Counter");
+  assert.ok(co.fight.back?.dmg > 0, "it was hit first");
+  assert.ok(co.fight.dmg > 0, "and hit back");
+  const { hpRatio } = await import("../mods/pokemon-herd/trainer.js");
+  assert.ok(Math.abs(co.fight.dmg - 2 * (1 - co.fight.back.hp) * hpRatio("202", "68")) < 1e-9, "twice what it took, as a share of the other's health");
+  // (Recover at full health: no blow either way of its own, nothing healed.)
+  const rc = wildOnce(121, ["Recover"], 16);
+  assert.equal(rc.fight?.ownMove?.name, "Recover");
+  assert.equal(rc.fight.blow, null);
+  assert.ok(!rc.fight.ownRecoil, "nothing healed");
+  // Hurt (30%): half its health back, shown as a drain is (ownRecoil), before the other's blow.
+  const rh = wildOnce(121, ["Recover"], 16, { hp: 0.3, hpAt: Date.now() });
+  assert.equal(rh.fight?.ownMove?.name, "Recover");
+  assert.ok(Math.abs(rh.fight.ownRecoil?.hp - 0.8) < 0.01, `healed to ${rh.fight.ownRecoil?.hp}`);
+  // (The strip here is rainy: Rain Dance fails, the weather it is already; Sunny Day takes over for 5.)
+  const rain = wildOnce(9, ["Rain Dance"], 16);
+  assert.ok(!rain.wx);
+  const sun = wildOnce(143, ["Sunny Day"], 16);
+  assert.deepEqual(sun.wx, { id: "sunny", left: 4 });
 });

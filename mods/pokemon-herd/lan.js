@@ -143,9 +143,9 @@ export function lanMatch(hostTeam, guestTeam, seed) {
     const winner = r.hp.a > r.hp.b ? "a" : r.hp.b > r.hp.a ? "b" : "a";
     meetings.push({ h, g, result: { ...r, winner } });
     const stayHp = r.hp[winner];
-    stay = {};
-    if (winner === "a") { g++; hpG = 1; if (stayHp > 0) { hpH = stayHp; stay = { a: left.a }; } else { h++; hpH = 1; } }
-    else { h++; hpH = 1; if (stayHp > 0) { hpG = stayHp; stay = { b: left.b }; } else { g++; hpG = 1; } }
+    stay = left.wx ? { wx: left.wx } : {}; // (the battle's weather, Rain Dance's, its turns left: on the field, whoever's out)
+    if (winner === "a") { g++; hpG = 1; if (stayHp > 0) { hpH = stayHp; stay.a = left.a; } else { h++; hpH = 1; } }
+    else { h++; hpH = 1; if (stayHp > 0) { hpG = stayHp; stay.b = left.b; } else { g++; hpG = 1; } }
   }
   const hostWon = g >= guestTeam.length;
   return { meetings, winner: hostWon ? "host" : "guest", left: hostWon ? Math.max(1, hostTeam.length - h) : guestTeam.length - g };

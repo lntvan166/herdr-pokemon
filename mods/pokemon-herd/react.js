@@ -248,6 +248,8 @@ export function duel(a, b, A, B, now, fight, at = null) {
     if (tn.move.failed) {
       seq[k].push({ at: t, until: t + NOTE_MS, anim: reactionAnim("startle", S.has), note: ["fail", tn.move.failed] });
       t += NOTE_MS + 200;
+      // (Into a Protect: a crash, Steel Beam's half, a self-KO all the same.)
+      if (tn.recoil) { seq[k].push({ at: t, until: t + NOTE_MS, anim: reactionAnim("startle", S.has), note: ["recoil", tn.recoil.word], hp: tn.recoil.hp }); t += NOTE_MS + 100; }
       leftNotes();
       continue;
     }
@@ -256,8 +258,10 @@ export function duel(a, b, A, B, now, fight, at = null) {
       const sa = reactionAnim("special", S.has) ?? reactionAnim("spar", S.has);
       const sd = len(S, sa, 700);
       seq[k].push({ at: t, until: t + sd, anim: sa });
-      seq[k].push({ at: t + Math.round(sd * 0.4), until: t + Math.round(sd * 0.4) + NOTE_MS, anim: null, note: ["setup", tn.move.inflict ? tn.move.name : `${tn.move.name}|${tn.setup ?? ""}`] });
+      seq[k].push({ at: t + Math.round(sd * 0.4), until: t + Math.round(sd * 0.4) + NOTE_MS, anim: null, note: ["setup", tn.move.inflict || tn.move.utility ? tn.move.name : `${tn.move.name}|${tn.setup ?? ""}`] });
       t += Math.max(sd, Math.round(sd * 0.4) + NOTE_MS) + 200;
+      // One with a rule of its own (spar.js `util`): what it did ("Healed! +50%", "It started to rain!"), its health then.
+      if (tn.util) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["util", tn.util], ...(tn.heal ? { hp: tn.heal.hp } : {}) }); t += NOTE_MS + 100; }
       // A status move (Spore): what it did to the other ("It fell asleep!", "It doesn't affect it!"), or its miss.
       if (tn.move.inflict && (tn.effect || tn.move.miss)) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: tn.effect ? ["effect", tn.effect] : ["effect", "missed"] }); t += NOTE_MS + 100; }
       leftNotes();

@@ -36,6 +36,11 @@ export function weatherNow(rain = "clear", season = null, night = 0) {
   return SEASON_WEATHER[s] ?? SEASON_WEATHER[1];
 }
 export const boosts = (w, type) => !!w && w.types.includes(type);
+// A battle's own weather (abilities.js UTILITY: Rain Dance, Sunny Day, Snowscape, Sandstorm), over the
+// strip's for its turns: the same boosts as the strip's (a Sandstorm: Rock, Ground, Steel).
+export const BATTLE_WEATHER = { rain: RAIN, sunny: SEASON_WEATHER[1], snow: SEASON_WEATHER[3], sand: { id: "sand", name: "Sandstorm", icon: "🌪️", types: ["rock", "ground", "steel"] } };
+// A move with that weather's boost (as main.js boosted has the strip's): ×WEATHER_HIT and its icon.
+export const battleBoost = (move, id) => { const w = BATTLE_WEATHER[id]; return move && boosts(w, move.type) ? { ...move, mul: move.mul * WEATHER_HIT, boosted: w.icon } : move; };
 // A Pokémon (fighter key or dex) of a boosted type.
 export const boostedMon = (w, dex) => !!w && typesOf(dex).some((t) => w.types.includes(t));
 export const weatherText = (w) => `${w.icon} ${w.name}: ${w.types.map((t) => t[0].toUpperCase() + t.slice(1)).join(", ")} stronger and more common`;

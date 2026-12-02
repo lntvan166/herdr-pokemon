@@ -245,6 +245,9 @@ export function damage(attacker, target, rnd = Math.random, how = {}) {
     return { dmg: share, eff: e, text: EFFECT[e].text, fixed: true };
   }
   const eff = how.type ? (how.ctx?.tt ? effectOnTypes(how.type, how.ctx.tt) : effectOn(how.type, target)) : bestEffect(attacker, target); // (ctx.tt: the types it has now, Protean's)
+  // A counter (Counter, Mirror Coat: abilities.js counterShare, `how.returned` its share of the target's
+  // health): as it is, as fixed damage is; none on a type it can't touch (Counter on a Ghost).
+  if (Number.isFinite(how.returned)) { const e = eff === 0 ? 0 : 1; return { dmg: how.mul === 0 || e === 0 ? 0 : how.returned, eff: e, text: EFFECT[e].text, fixed: true }; }
   const physical = how.physical ?? isPhysicalKey(attacker);
   const dmg = gameDamage(attacker, target, how.power ?? 80, physical, eff, rnd(), how.ctx) * (how.alphaAttacker ? 1.3 : 1) * (how.alphaTarget ? 0.8 : 1)
     * (how.shadowAttacker ? SHADOW_HIT : 1) * (how.shadowTarget ? SHADOW_TAKE : 1) * (how.mul ?? 1);
@@ -253,7 +256,7 @@ export function damage(attacker, target, rnd = Math.random, how = {}) {
 
 // A move's power and side for damage(), if it has them.
 // (A fixed-damage one, `fixed`: its name, damage's own reckoning.)
-export const moveHow = (m) => ({ ...(Number.isFinite(m?.power) ? { power: m.power } : {}), ...(typeof m?.physical === "boolean" ? { physical: m.physical } : {}), ...(isFixed(m?.name) ? { fixed: m.name } : {}) });
+export const moveHow = (m) => ({ ...(Number.isFinite(m?.power) ? { power: m.power } : {}), ...(typeof m?.physical === "boolean" ? { physical: m.physical } : {}), ...(isFixed(m?.name) ? { fixed: m.name } : {}), ...(Number.isFinite(m?.returned) ? { returned: m.returned } : {}) });
 export const RED = 0.2; // its bar turns red, blinking: the next hit may be too much
 // A hit that takes it to 0 knocks it out only when it's this much more than its health: ×2 while
 // it's above the red, ×1.5 in the red (simulated: stopping in the red, ~8% knocked out anyway; one
