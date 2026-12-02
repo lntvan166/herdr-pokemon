@@ -216,16 +216,20 @@ export function gameDamage(attacker, target, power, physical, eff, roll, ctx = {
 // A fixed-damage move's share of the target's health (more-moves.js FIXED_MOVES), as the games:
 // Super Fang, Ruination, Nature's Madness half its current HP (`targetHp`, 0..1; at least 1 HP, so
 // never a knock-out above 1 HP); Seismic Toss, Night Shade its user's level (50 HP); Dragon Rage
-// 40 HP; Sonic Boom 20 HP, each over the target's max HP at level 50. Its type, STAB, stats, a
+// 40 HP; Sonic Boom 20 HP, each over the target's max HP at level 50; a one-hit KO ("ohko": Fissure,
+// Sheer Cold, not on an Ice type) all it has. Its type, STAB, stats, a
 // critical hit, an Alpha's or a Mega's ×, items and abilities change nothing; a type it can't
 // touch (Super Fang on a Ghost, Night Shade on a Normal type) nothing at all. `how.type`: the type
 // it hits as, if not its own (Pixilate…); `how.types`: the target's types now (Protean's).
 // null: not a fixed-damage move.
 export const isFixed = (name) => Object.hasOwn(FIXED_MOVES, name ?? "");
+export const isOhko = (name) => isFixed(name) && FIXED_MOVES[name][2] === "ohko";
 export function fixedDamage(name, attacker, target, targetHp = 1, how = {}) {
   if (!isFixed(name)) return null;
   const [type, , what] = FIXED_MOVES[name];
   if (effectOnTypes(how.type ?? type, how.types ?? typesOf(target)) === 0) return 0;
+  if (name === "Sheer Cold" && (how.types ?? typesOf(target)).includes("ice")) return 0; // (an Ice type: no effect, as the games')
+  if (what === "ohko") return Math.max(0, Math.min(1, Number.isFinite(targetHp) ? targetHp : 1)); // (all it has: abilities.js onHit, Sturdy none)
   const max = hpAt(statsFull(target)[0] ?? 70), cur = Math.max(0, Math.min(1, Number.isFinite(targetHp) ? targetHp : 1)) * max;
   // (Half: at 1 HP or less, all it has; above, never below 1 HP left, its health being whole HP in the games.)
   return (what === "half" ? (cur <= 1 + 1e-9 ? cur : Math.min(Math.max(1, cur / 2), cur - 1)) : what) / max;
@@ -237,7 +241,7 @@ export function damage(attacker, target, rnd = Math.random, how = {}) {
   if (isFixed(how.fixed)) {
     const share = how.mul === 0 ? 0 : fixedDamage(how.fixed, attacker, target, how.targetHp ?? 1, { type: how.type ?? FIXED_MOVES[how.fixed][0], ...(how.ctx?.tt ? { types: how.ctx.tt } : {}) });
     // (Its effect said as its type has it: a miss on a Ghost still "doesn't affect it".)
-    const e = effectOnTypes(how.type ?? FIXED_MOVES[how.fixed][0], how.ctx?.tt ?? typesOf(target)) === 0 ? 0 : 1;
+    const e = effectOnTypes(how.type ?? FIXED_MOVES[how.fixed][0], how.ctx?.tt ?? typesOf(target)) === 0 || (how.fixed === "Sheer Cold" && (how.ctx?.tt ?? typesOf(target)).includes("ice")) ? 0 : 1;
     return { dmg: share, eff: e, text: EFFECT[e].text, fixed: true };
   }
   const eff = how.type ? (how.ctx?.tt ? effectOnTypes(how.type, how.ctx.tt) : effectOn(how.type, target)) : bestEffect(attacker, target); // (ctx.tt: the types it has now, Protean's)

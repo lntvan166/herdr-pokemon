@@ -4,7 +4,7 @@ export const SELF_STAGES = {"Ancient Power":[0.1,[["atk",1],["def",1],["spa",1],
 // The share of the damage it dealt its user takes back (recoil): Brave Bird 0.33, Head Smash 0.5.
 export const RECOIL = {"Brave Bird":0.33,"Double-Edge":0.33,"Flare Blitz":0.33,"Head Smash":0.5,"Light of Ruin":0.5,"Submission":0.25,"Take Down":0.25,"Volt Tackle":0.33,"Wild Charge":0.25,"Wood Hammer":0.33};
 // Its next turn lost, resting (the games' recharge): Hyper Beam, Giga Impact, Blast Burn.
-export const RECHARGE = ["Blast Burn","Frenzy Plant","Giga Impact","Hydro Cannon","Meteor Assault","Prismatic Laser","Roar of Time"];
+export const RECHARGE = ["Blast Burn","Eternabeam","Frenzy Plant","Giga Impact","Hydro Cannon","Hyper Beam","Meteor Assault","Prismatic Laser","Roar of Time","Rock Wrecker"];
 // Confusion by chance, a damaging move's: { name: chance } (Dynamic Punch 1, Hurricane 0.3).
 export const CONFUSE = {"Chatter":1,"Confusion":0.1,"Dizzy Punch":0.2,"Dynamic Punch":1,"Hurricane":0.3,"Psybeam":0.1,"Rock Climb":0.2,"Signal Beam":0.1,"Strange Steam":0.2,"Water Pulse":0.2};
 // Setup moves: [type, [[stat, stages]…]] (Swords Dance: ["normal", [["atk", 2]]]); which species learn

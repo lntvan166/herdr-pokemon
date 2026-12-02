@@ -57,8 +57,8 @@ const TEXTS = ["", ...used.map((id) => text[id] ?? "")];
 // The moves' flags, as letters: c contact, p punch, b bite, u pulse, s sound, e a side effect, r recoil.
 const { MOVE_LIST } = await import("../mods/pokemon-herd/base-stats.js");
 const { MOVES, EXCLUSIVE } = await import("../mods/pokemon-herd/moves.js");
-const { FIXED_NAMES } = await import("../mods/pokemon-herd/more-moves.js"); // (Super Fang, Seismic Toss: contact)
-const wanted = new Set([...MOVE_LIST.map((m) => m[1]), ...Object.values(MOVES).flat(), ...Object.keys(EXCLUSIVE), ...FIXED_NAMES].filter((n) => typeof n === "string"));
+const { FIXED_NAMES, ODD_NAMES } = await import("../mods/pokemon-herd/more-moves.js"); // (Super Fang, Seismic Toss, Fake Out, Explosion: contact)
+const wanted = new Set([...MOVE_LIST.map((m) => m[1]), ...Object.values(MOVES).flat(), ...Object.keys(EXCLUSIVE), ...FIXED_NAMES, ...ODD_NAMES].filter((n) => typeof n === "string"));
 const moveName = Object.fromEntries((await csv("move_names.csv")).filter((r) => r.local_language_id === EN).map((r) => [r.move_id, r.name]));
 const FLAG = { 1: "c", 8: "p", 16: "b", 17: "u", 9: "s" };
 const flags = {};

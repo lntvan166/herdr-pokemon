@@ -35,7 +35,10 @@ const recoilSorted = Object.fromEntries(Object.entries(recoil).sort((a, b) => a[
 // 10): its chance by name, the damaging moves the mod knows.
 const confuse = Object.fromEntries(Object.entries(meta).filter(([id, mt]) => mt.meta_ailment_id === "6" && known.has(names[id]) && Number(mt.ailment_chance) > 0)
   .map(([id, mt]) => [names[id], Number(mt.ailment_chance) / 100]).sort((a, b) => a[0].localeCompare(b[0])));
-const recharge = [...new Set((await csv("move_flag_map.csv")).filter((r) => r.move_flag_id === "3" && known.has(names[r.move_id])).map((r) => names[r.move_id]))].sort();
+// (And the taught ones with a rule of their own, more-moves.js ODD_MOVES: Hyper Beam, Rock Wrecker, Eternabeam.)
+const { ODD_NAMES } = await import("../mods/pokemon-herd/more-moves.js");
+const restful = new Set([...known, ...ODD_NAMES]);
+const recharge = [...new Set((await csv("move_flag_map.csv")).filter((r) => r.move_flag_id === "3" && restful.has(names[r.move_id])).map((r) => names[r.move_id]))].sort();
 // Setup moves (status moves that raise its own stats: Swords Dance, Dragon Dance…), as the games'
 // trainers use them on their first turn: [type, [[stat, stages]…]] by name, and which species learn
 // each (SETUP_LEARNS: dex → indices into SETUP_NAMES), any way (level, TM, tutor, egg). Left out:
