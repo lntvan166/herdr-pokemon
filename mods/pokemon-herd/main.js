@@ -4906,7 +4906,9 @@ export default class PokemonHerd extends View {
         if (wildUp) { const e = statusEnd(sw); if (e.delta) { endW = e.delta; sw.hp = clamp(sw.hp + e.delta, 0, 1); costSaid.wild.push(e.word); } const o = orbStatus(sw, wildTypesSt); if (o) { sw.status = orbW = o; costSaid.wild.push(STATUS_SAY[o]); } }
         // Bad Dreams (Darkrai): the other asleep an eighth down as the exchange ends (it can faint of it, as the games).
         if (ownUp && wildUp) {
-          const bw = badDreams(so, sw); if (bw) { endW -= bw; sw.hp = clamp(sw.hp - bw, 0, 1); costSaid.wild.push("Bad Dreams!"); }
+          // (A wild one, to be caught: it leaves it a sliver, as a blow does; a trainer's: as the games.)
+          const bw0 = badDreams(so, sw), bw = bw0 && !v.trainer ? Math.min(bw0, Math.max(0, sw.hp - 0.01)) : bw0;
+          if (bw0) { endW -= bw; sw.hp = clamp(sw.hp - bw, 0, 1); costSaid.wild.push("Bad Dreams!"); }
           const bo = badDreams(sw, so); if (bo) { endO -= bo; so.hp = clamp(so.hp - bo, 0, 1); costSaid.own.push("Bad Dreams!"); }
         }
         // (Written back: kept for the next exchange, and for a ball's odds, statusCatch.)
