@@ -788,6 +788,13 @@ function statsBlock(k, pick, t, w = 150) {
 }
 const statusTag = (x, top, st) => div().absolute().left(x + 20).top(Math.max(0, top - 3)).h(10).px(2).rounded(2).flex().items_center()
   .bg(STATUS_COLOR[st] ?? "#888888").text_size(7.5).font_bold().text_color("#1d1d1f").child(STATUS_NAMES_SHORT[st] ?? st);
+// Its main status in a spar or a friend's battle at `now` (m.sparStatus: duelOn), or null: none, or the fight over.
+const sparStatusAt = (m, now) => {
+  const s = m.sparStatus;
+  if (!s || !(now < s.until)) return null;
+  const last = s.steps.filter((st) => now >= st.at).at(-1);
+  return last ? last.status : s.start ?? null;
+};
 // The type Protean made it (left of its health bar, while it's in): "GRA" in Grass's colour.
 const typeTag = (x, top, ty) => div().absolute().left(x - 42).top(Math.max(0, top - 3)).h(10).px(2).rounded(2).flex().items_center()
   .bg(TYPE_COLOR[ty] ?? "#888888").text_size(7.5).font_bold().text_color(typeText(ty)).child(typeLabel(ty).slice(0, 3).toUpperCase());
@@ -2650,6 +2657,7 @@ export default class PokemonHerd extends View {
       if (m.sparWin) times.push(m.sparWin.at, m.sparWin.at + 40, m.sparWin.at + 1200, m.sparWin.at + 1500);
       for (const n of m.sparNotes ?? []) times.push(n.at, n.at + 40, n.until - 300, n.until);
       if (m.sparHp) times.push(m.sparHp.until);
+      if (m.sparStatus) times.push(m.sparStatus.until, ...m.sparStatus.steps.map((st) => st.at));
       for (const b of m.blows ?? []) blowTimes(b, addr);
       for (const a of m.auras ?? []) auraTimes(a);
       if (m.react && now < m.react.until + 400) for (const sh of shotsOf(m)) moveTimes(`shot-${addr}-${sh.at}`, sh.move?.type, sh.at, sh.until, sh.move?.physical, sh.move?.ultimate, sh.move?.name);
@@ -4221,6 +4229,8 @@ export default class PokemonHerd extends View {
         // Its health through the battle: full (or what it came in with), then what each blow (or its burn) leaves it.
         m.sparHp = { until: m.react.until, start: m === m1 ? hp0.a : hp0.b, steps: m.react.seq.filter((st) => st.hp !== undefined).map((st) => ({ at: st.at, hp: st.hp })) };
         // The game's words over it: "It's paralyzed!", "It flinched!", "Hurt by its burn!".
+        // Its main status through it (SLP, PAR…): as it came in (one still out of a friend's battle, asleep…), then as it changes.
+        m.sparStatus = { until: m.react.until, start: result.statusStart?.[m === m1 ? "a" : "b"] ?? null, steps: m.react.sts ?? [] };
         m.sparNotes = m.react.seq.filter((st) => st.note).map((st) => ({ at: st.at, until: st.until, text: NOTE_TEXT[st.note[0]][st.note[1]], color: STATUS_COLOR[st.note[1]] ?? "#ffffff" }));
         const en = entryNames[m === m1 ? "a" : "b"];
         if (en.length) m.sparNotes.push({ at: t + wait + 300, until: t + wait + 300 + ENTRY_MS, text: en.join(" · "), color: ABIL_COLOR });
@@ -6009,6 +6019,8 @@ export default class PokemonHerd extends View {
           // Its status in this encounter (burned, paralysed…: its tag by its bar).
           .when(!!this.visitor?.statuses?.[a.address] && !(now < (m.restUntil ?? 0)), (el) => el.child(statusTag(SLOT_MID, headY - 6, this.visitor.statuses[a.address])))
           .when(this.visitor?.abil?.own === a.address && !!this.visitor.abil.o?.typeAs && !(now < (m.restUntil ?? 0)), (el) => el.child(typeTag(SLOT_MID, headY - 6, this.visitor.abil.o.typeAs)))
+          // Sparring: its status in the battle (SLP from "It fell asleep!" till it wakes), by its bar.
+          .when(!!sparStatusAt(m, now), (el) => el.child(statusTag(SLOT_MID, headY - 6, sparStatusAt(m, now))))
           // Sparring: its health in the battle (full, then what each blow leaves it), drained white.
           .when(!!m.sparHp && now < m.sparHp.until, (el) => {
             const done = m.sparHp.steps.filter((st) => now >= st.at);

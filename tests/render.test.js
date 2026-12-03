@@ -414,6 +414,37 @@ test("battle a friend on the strip: the room waits there, a friend joins, winner
   } finally { clock.restore(); lanStop(); }
 });
 
+// Winner stays asleep: Venusaur, put to sleep by Drowzee and winning anyway, comes into the next
+// meeting with SLP over it from the start (lan.js lanMatch: statusStart), not only once it's said.
+test("battle a friend: the one that stays asleep shows SLP from the next meeting's start", async () => {
+  const lan = await import("../mods/pokemon-herd/lan.js"), R = await import("../mods/pokemon-herd/lan-relay.js");
+  seed();
+  const w = await lanWorld(), clock = lanClock();
+  const team = (l) => l.map(([d, moves]) => lan.clampFighter(lan.fighterOf({ dex: d }, d, { key: d, hearts: 2, size: 1, effort: 1.02, moves, ab: "", nfe: false })));
+  try {
+    H.store.set(LAN, { role: "host", code: "K7F2QX", name: "Ash", team: team([[3], [37], [133]]), slots: ["p0", "box-1-133", "box-3-448"], at: Date.now(), seed: 29, phase: "open" });
+    const st = lanStrip(), acx = lanCx();
+    st.tick(acx);
+    await settle(() => H.store.get(LAN).posted);
+    await R.joinRoom(w.relay, { code: "K7F2QX", name: "Mai", team: team([[97, ["Hypnosis", "Confusion"]], [25], [448]]), ver: ids.VERSION, id: "g1" });
+    await settle(() => H.store.get(LAN).phase === "matched");
+    const play = lan.lanPlay(H.store.get(LAN));
+    assert.deepEqual(play.match.meetings[1].result.statusStart, { a: "slp", b: null }, "Venusaur stays asleep");
+    st.visitAt = 0;
+    let first = null, before = null;
+    playOn(st, acx, clock, () => {
+      const s = st.lanShown;
+      if (s?.step === "fight" && s.i === 0 && before === null) before = drawn(st);
+      if (s?.step === "fight" && s.i === 1) { first = drawn(st); return true; }
+      return false;
+    });
+    assert.doesNotMatch(before ?? "", /\bSLP\b/, "awake as the first meeting starts");
+    assert.ok(first !== null, "the second meeting");
+    assert.equal(st.mons[ME(0)].sparStatus.start, "slp");
+    assert.match(first, /\bSLP\b/, "asleep from the start");
+  } finally { clock.restore(); lanStop(); }
+});
+
 test("battle a friend on the strip: joining, the host's seed, your team on the left", async () => {
   const lan = await import("../mods/pokemon-herd/lan.js"), R = await import("../mods/pokemon-herd/lan-relay.js");
   seed();
@@ -1420,6 +1451,42 @@ test("a spar keeps both awake", () => {
   assert.ok(a.react?.seq, "a spar");
   assert.ok(a.awakeUntil > a.react.until && b.awakeUntil > b.react.until, `${a.awakeUntil - now} ${b.awakeUntil - now}`);
   st.render(cx);
+});
+
+// A spar: one put to sleep wears SLP over it from "It fell asleep!" till "It woke up!" (it showed
+// only the passing words before), the fight's dice fixed (a seed that sleeps one and wakes it).
+test("a spar: one put to sleep shows SLP from then till it wakes", () => {
+  const realRandom = Math.random, clock = lanClock();
+  try {
+    let st = null, slept = null;
+    for (let s = 1; s <= 200 && !slept; s++) {
+      seed();
+      setPanes({ ...picks(), p0: { dex: 97, jobs: 1, mega: "off", moves: ["Hypnosis", "Confusion"] }, p1: { dex: 3, jobs: 1, mega: "off" } });
+      st = view({ rows: 1, scale: 0.75 });
+      st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+      const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+      const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+      st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+      st.tick(cx);
+      Object.assign(st.mons.t0, { x: 500, moving: false, react: null, awakeUntil: 0 });
+      Object.assign(st.mons.t1, { x: 520, moving: false, react: null, awakeUntil: 0 });
+      let x = s * 2654435761 >>> 0;
+      Math.random = () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 4294967296);
+      st.dropAt = { addr: "t0", dizzy: false };
+      st.tick(cx);
+      Math.random = realRandom;
+      const m = st.mons.t1, seq = m.react?.seq ?? [];
+      const fell = seq.find((x) => x.note?.[0] === "effect" && x.note[1] === "slp");
+      const woke = fell && seq.find((x) => x.at > fell.at && x.note?.[0] === "skip" && x.note[1] === "wake");
+      if (woke && !(st.mons.t0.react?.seq ?? []).some((x) => x.note?.[0] === "effect" && ["slp", "par", "brn", "psn", "frz"].includes(x.note[1]))) slept = { fell: fell.at, woke: woke.at, until: m.react.until };
+    }
+    assert.ok(slept, "a seed where Venusaur falls asleep and wakes");
+    const at = (t) => { clock.add(t - Date.now()); return drawn(st); };
+    assert.doesNotMatch(at(slept.fell - 50), /\bSLP\b/, "awake till then");
+    assert.match(at(slept.fell + 50), /\bSLP\b/, "asleep: its tag");
+    assert.match(at(slept.woke - 50), /\bSLP\b/, "still asleep");
+    assert.doesNotMatch(at(slept.woke + 50), /\bSLP\b/, "woke: gone");
+  } finally { Math.random = realRandom; clock.restore(); }
 });
 
 // A trainer's ❗: as it spots you, till its first battle (not over every pause between blows).

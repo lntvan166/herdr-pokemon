@@ -212,16 +212,21 @@ export function battle(a, b, A, B, now, rnd = Math.random, at = null) {
 // one per turn, for fx.js), and the other flinches as it lands (a `blow` step carrying the move,
 // the damage and the health it's left with; a miss: no flinch). Then the winner celebrates (🎉,
 // `result: "win"`) and the loser sits dizzy (💫). Sets a.react and b.react ({ seq, until, face,
-// shots }) and lastSpar; returns when it's over. `at`: as battle().
+// shots, sts: its main status as it changes, { at, status } }) and lastSpar; returns when it's over. `at`: as battle().
 export const DUEL_FLY = 420; // a move's flight, launch to landing
 // How long a note stays up ("It's burned!", "It flinched!").
 export const NOTE_MS = 1100;
+const MAIN_STATUS = ["slp", "par", "brn", "psn", "frz"]; // (confusion isn't one: no tag)
 export function duel(a, b, A, B, now, fight, at = null) {
   const len = (S, anim, min) => (anim ? Math.max(min, S.msOf(anim)) : NO_ANIM_MS);
   const seq = { a: [], b: [] }, shots = { a: [], b: [] };
   const pos = at ? { a: at.ax, b: at.bx } : { a: a.x, b: b.x };
   const side = { a: A, b: B };
   let t = now;
+  // Each one's main status through it (SLP, PAR…: its tag over it), from how it came in: `sts` { at, status } as it changes.
+  const cur = { a: fight.statusStart?.a ?? null, b: fight.statusStart?.b ?? null }, sts = { a: [], b: [] };
+  const statusTo = (k, s, when) => { if (cur[k] !== s) { cur[k] = s; sts[k].push({ at: when, status: s }); } };
+  const given = (k, e, when) => { if (MAIN_STATUS.includes(e)) statusTo(k, e, when); };
   if (at?.back) {
     seq.a.push({ at: now, until: now + at.back, anim: reactionAnim("hopBack", A.has) });
     seq.b.push({ at: now, until: now + at.back, anim: reactionAnim("hopBack", B.has) });
@@ -232,7 +237,8 @@ export function duel(a, b, A, B, now, fight, at = null) {
     // Leftovers at the round's end (spar.js `left`: each one's health after): its words, its bar.
     const leftNotes = () => { if (!tn.left) return; for (const [kk, h] of Object.entries(tn.left)) seq[kk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["recoil", "Leftovers"], hp: h }); t += NOTE_MS + 100; };
     // It woke up (asleep before): said first, then its turn.
-    if (tn.woke) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["skip", "wake"] }); t += NOTE_MS + 100; }
+    if (tn.woke) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["skip", "wake"] }); statusTo(k, null, t); t += NOTE_MS + 100; }
+    if (tn.thaw) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["skip", "thaw"] }); statusTo(k, null, t); t += NOTE_MS + 100; }
     if (tn.snap) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["skip", "snap"] }); t += NOTE_MS + 100; }
     // It can't move (paralysed, frozen, flinched, resting, hurt in its confusion: its health then): a shudder and the game's words.
     if (tn.skip) {
@@ -261,9 +267,10 @@ export function duel(a, b, A, B, now, fight, at = null) {
       seq[k].push({ at: t + Math.round(sd * 0.4), until: t + Math.round(sd * 0.4) + NOTE_MS, anim: null, note: ["setup", tn.move.inflict || tn.move.utility ? tn.move.name : `${tn.move.name}|${tn.setup ?? ""}`] });
       t += Math.max(sd, Math.round(sd * 0.4) + NOTE_MS) + 200;
       // One with a rule of its own (spar.js `util`): what it did ("Healed! +50%", "It started to rain!"), its health then.
+      if (tn.rest) statusTo(k, "slp", t); // (Rest: asleep as it says so)
       if (tn.util) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["util", tn.util], ...(tn.heal ? { hp: tn.heal.hp } : {}) }); t += NOTE_MS + 100; }
       // A status move (Spore): what it did to the other ("It fell asleep!", "It doesn't affect it!"), or its miss.
-      if (tn.move.inflict && (tn.effect || tn.move.miss)) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: tn.effect ? ["effect", tn.effect] : ["effect", "missed"] }); t += NOTE_MS + 100; }
+      if (tn.move.inflict && (tn.effect || tn.move.miss)) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: tn.effect ? ["effect", tn.effect] : ["effect", "missed"] }); given(dk, tn.effect, t); t += NOTE_MS + 100; }
       leftNotes();
       continue;
     }
@@ -280,10 +287,10 @@ export function duel(a, b, A, B, now, fight, at = null) {
     if (tn.self) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["self", tn.self] }); t += NOTE_MS + 100; }
     if (tn.recoil) { seq[k].push({ at: t, until: t + NOTE_MS, anim: reactionAnim("startle", S.has), note: ["recoil", tn.recoil.word], hp: tn.recoil.hp }); t += NOTE_MS + 100; }
     if (tn.drain) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["drain", "drain"], hp: tn.drain.hp }); t += NOTE_MS + 100; }
-    if (tn.effect) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.effect] }); t += NOTE_MS + 100; }
-    if (tn.effect2) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.effect2] }); t += NOTE_MS + 100; }
+    if (tn.effect) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.effect] }); given(dk, tn.effect, t); t += NOTE_MS + 100; }
+    if (tn.effect2) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.effect2] }); given(dk, tn.effect2, t); t += NOTE_MS + 100; }
     if (tn.knock) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", "knock"] }); t += NOTE_MS + 100; }
-    if (tn.cure) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.cure] }); t += NOTE_MS + 100; }
+    if (tn.cure) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.cure] }); statusTo(dk, null, t); t += NOTE_MS + 100; }
     if (tn.fatigue) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", "fatigue"] }); t += NOTE_MS + 100; }
     if (tn.tick) { seq[k].push({ at: t, until: t + NOTE_MS, anim: reactionAnim("startle", S.has), note: ["tick", tn.tick.kind], hp: tn.tick.hp }); t += NOTE_MS + 100; }
     leftNotes();
@@ -294,8 +301,8 @@ export function duel(a, b, A, B, now, fight, at = null) {
   const end = t + 1700;
   a.dir = pos.b > pos.a ? "r" : "l";
   b.dir = pos.a > pos.b ? "r" : "l";
-  a.react = { seq: seq.a, until: end, face: a.dir, shots: shots.a };
-  b.react = { seq: seq.b, until: end, face: b.dir, shots: shots.b };
+  a.react = { seq: seq.a, until: end, face: a.dir, shots: shots.a, sts: sts.a };
+  b.react = { seq: seq.b, until: end, face: b.dir, shots: shots.b, sts: sts.b };
   a.lastSpar = b.lastSpar = now;
   return end;
 }

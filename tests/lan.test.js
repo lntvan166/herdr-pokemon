@@ -279,3 +279,20 @@ test("both start together: LAN_START_MS after the relay took the guest message; 
   assert.equal(lanLine(room, { now: 100_000 }).text, "Battling Mai…", "its time: no count");
   assert.equal(lanLine(room, { now: 99_000, raid: true }).text, "Waiting for the raid…");
 });
+
+// Winner stays asleep: the next meeting knows it comes in asleep (`statusStart`, its SLP tag on
+// the strip from the start), as the meeting before left it; a fresh one comes in with none.
+test("winner stays: the one still out comes in with the status it was left with (statusStart)", () => {
+  const f = (d, moves = null) => clampFighter(fighterOf({ dex: d }, d, { key: d, hearts: 2, size: 1, effort: 1.02, moves, ab: "", nfe: false }));
+  const m = lanMatch([f(3), f(37), f(133)], [f(97, ["Hypnosis", "Confusion"]), f(25), f(448)], 29);
+  const [p, q] = m.meetings;
+  assert.equal(q.h, p.h, "Venusaur stayed");
+  assert.ok(p.result.turns.some((t) => t.by === "b" && t.effect === "slp"), "put to sleep the meeting before");
+  assert.deepEqual(q.result.statusStart, { a: "slp", b: null });
+  assert.deepEqual(p.result.statusStart, { a: null, b: null }, "both fresh at first");
+  for (let i = 1; i < m.meetings.length; i++) {
+    const [x, y] = [m.meetings[i - 1], m.meetings[i]];
+    if (x.h !== y.h) assert.equal(y.result.statusStart.a, null);
+    if (x.g !== y.g) assert.equal(y.result.statusStart.b, null);
+  }
+});
