@@ -262,7 +262,7 @@ test("the AI doesn't use Ground moves on Levitate", async () => {
 // of): it uses its move and it fails (Earthquake on a flying one; Sleep Powder on one paralysed).
 test("no Struggle: a move that can't touch it is used, and fails", async () => {
   const m = pickMove("27", "6", Math.random, { moves: ["Earthquake"] }); // Sandshrew's only move, at a flying Charizard
-  assert.equal(m.name, "Earthquake");
+  assert.equal(m.base ?? m.name, "Earthquake"); // (risen 1 in 8: Precipice Blades, Ground all the same)
   assert.equal(m.eff, 0, "no effect on it");
   for (let i = 0; i < 100; i++) {
     const s = pickMove("3", "16", Math.random, { moves: ["Sleep Powder"], ai: true, dmgOf: () => 0, targetHp: 1, stages: {}, selfHp: 1, catching: true, koAt: 2, targetStatus: "par" });
