@@ -184,7 +184,14 @@ export const statsFull = (k) => STATS[k] ?? STATS[String(parseInt(k, 10))] ?? [7
 export const isPhysicalKey = (k) => { const s = statsFull(k); return s[1] >= s[3]; };
 // A nature's ×1.1 and ×0.9, as the games' (stat index: 1 Attack, 2 Defense, 3 Sp. Atk, 4 Sp. Def,
 // 5 Speed). The mod's Lazy is the games' Lax.
-export const NATURE_STATS = { hasty: [5, 2], brave: [1, 5], jolly: [5, 3], calm: [4, 1], lazy: [2, 4] };
+// Its nature's stat: [the one ×1.1, the one ×0.9] (1 Atk, 2 Def, 3 Sp. Atk, 4 Sp. Def, 5 Speed), as the games'
+// 25 (the neutral five: none). Lazy is the mod's own (the games' Lax).
+export const NATURE_STATS = {
+  hasty: [5, 2], brave: [1, 5], jolly: [5, 3], calm: [4, 1], lazy: [2, 4],
+  lonely: [1, 2], adamant: [1, 3], naughty: [1, 4], bold: [2, 1], relaxed: [2, 5], impish: [2, 3],
+  timid: [5, 1], naive: [5, 4], modest: [3, 1], mild: [3, 2], quiet: [3, 5], rash: [3, 4],
+  gentle: [4, 2], sassy: [4, 5], careful: [4, 3],
+};
 const natureK = (nature, i) => { const n = NATURE_STATS[nature]; return n?.[0] === i ? 1.1 : n?.[1] === i ? 0.9 : 1; };
 // A stat at level 50 (its base; ×nature, ×effort), and HP.
 const statAt = (b, k = 1) => Math.floor((Math.floor(((2 * b + 31) * LEVEL) / 100) + 5) * k);
@@ -380,8 +387,19 @@ export const NATURES = {
   calm: { name: "Calm", about: "stays up longer", sleep: 2 },
   brave: { name: "Brave", about: "spars more often", spar: 3 },
   jolly: { name: "Jolly", about: "fidgets and dances more", fidget: 2 },
+  // The games' others: their stats only (NATURE_STATS), nothing else on the strip.
+  ...Object.fromEntries(["hardy", "lonely", "adamant", "naughty", "bold", "docile", "relaxed", "impish", "timid", "serious", "naive", "modest", "mild", "quiet", "bashful", "rash", "gentle", "sassy", "careful", "quirky"]
+    .map((k) => [k, { name: k[0].toUpperCase() + k.slice(1), about: "" }])),
 };
 export const natureOf = (pick) => NATURES[pick?.nature] ?? null;
+// "Timid: Speed ↑ Atk ↓" (and its way on the strip: "Hasty: Speed ↑ Def ↓, walks faster"); "Hardy: no stat changes".
+const NAT_STAT = ["HP", "Atk", "Def", "Sp. Atk", "Sp. Def", "Speed"];
+export const natureText = (key) => {
+  const n = NATURES[key];
+  if (!n) return "";
+  const st = NATURE_STATS[key], stats = st ? `${NAT_STAT[st[0]]} ↑ ${NAT_STAT[st[1]]} ↓` : "no stat changes";
+  return `${n.name}: ${stats}${n.about ? `, ${n.about}` : ""}`;
+};
 // What a nature changes: speed, sleep, spar, fidget (1: nothing).
 export const natureMul = (pick, what) => natureOf(pick)?.[what] ?? 1;
 

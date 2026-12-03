@@ -503,3 +503,21 @@ test("the type task: a job by a Pokémon of that type as its second type counts"
   assert.equal(r.daily.tasks[0].n, 1, "Gallade counts");
   assert.equal(progress(d0, "job", 1, 25).daily.tasks[0].n, 0, "Pikachu doesn't");
 });
+
+// The games' 25 natures: each one's stats (Timid: Speed ×1.1, Atk ×0.9); the neutral five none; the
+// mod's five keep their ways on the strip too.
+test("natures: all 25, their stats, said on the Box", async () => {
+  const T = await import("../mods/pokemon-herd/trainer.js");
+  assert.equal(Object.keys(T.NATURES).length, 25);
+  assert.equal(T.natureText("timid"), "Timid: Speed ↑ Atk ↓");
+  assert.equal(T.natureText("hardy"), "Hardy: no stat changes");
+  assert.equal(T.natureText("hasty"), "Hasty: Speed ↑ Def ↓, walks faster");
+  const st = (nature) => T.sixStats ? T.sixStats("491", { nature }) : null;
+  if (st("timid")) {
+    const t = st("timid"), h = st("hardy");
+    assert.ok(t[5].value > h[5].value && t[1].value < h[1].value, "Timid: faster, weaker Atk");
+    assert.equal(t[3].value, h[3].value, "Sp. Atk unchanged");
+  }
+  const seen = new Set(); for (let i = 0; i < 2000; i++) seen.add(T.caughtPick({ dex: 25 }, 1).nature);
+  assert.equal(seen.size, 25, "a caught one: any of the 25");
+});
