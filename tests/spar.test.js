@@ -435,3 +435,25 @@ test("a spar: paralysis before confusion, as the wild fights; seeded", () => {
   } finally { Math.random = real; }
   assert.ok(par > 0 && snapped > 0, `${par} ${snapped}`);
 });
+
+// Bad Dreams (Darkrai): at each round's end, the other asleep loses an eighth of its health (Magic
+// Guard: none), as the games; it can knock it out.
+test("Bad Dreams: one asleep loses an eighth at each round's end", async () => {
+  const A = await import("../mods/pokemon-herd/abilities.js");
+  assert.ok(A.works("bad-dreams"));
+  assert.equal(A.badDreams({ ab: "bad-dreams" }, { status: "slp", ab: "" }), 1 / 8);
+  assert.equal(A.badDreams({ ab: "bad-dreams" }, { status: "slp", ab: "magic-guard" }), 0);
+  assert.equal(A.badDreams({ ab: "bad-dreams" }, { status: "par", ab: "" }), 0);
+  assert.equal(A.badDreams({ ab: "pressure" }, { status: "slp", ab: "" }), 0);
+  const seeded = (s) => () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  const real = Math.random; Math.random = () => { throw new Error("Math.random reached"); };
+  try {
+    let seen = 0;
+    for (let s = 1; s <= 40 && !seen; s++) {
+      const r = sparTurns({ key: "491", ab: "bad-dreams", moves: ["Dark Void"] }, { key: "143", ab: "thick-fat", moves: ["Body Slam"] }, seeded(s), (m) => m, null, { rounds: 3 });
+      if (r.turns.some((t) => t.abil?.includes("bad-dreams"))) seen++;
+      assert.deepEqual(r, sparTurns({ key: "491", ab: "bad-dreams", moves: ["Dark Void"] }, { key: "143", ab: "thick-fat", moves: ["Body Slam"] }, seeded(s), (m) => m, null, { rounds: 3 }));
+    }
+    assert.ok(seen > 0, "Bad Dreams said in some spar");
+  } finally { Math.random = real; }
+});

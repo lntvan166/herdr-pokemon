@@ -80,7 +80,7 @@ import { FORM_ITEM_IDS, REGION_MAPS, KEPT_ITEMS } from "./form-items.js";
 const SELF_STAGES = { ...GEN_SELF, ...SIG_SELF }, RECOIL = { ...GEN_RECOIL, ...SIG_RECOIL };
 import { MOVE_FLAGS } from "./ability-data.js";
 import { moveFails, FAIL_SAY, typesNow, LOSES_TYPE, REACH, COUNTER, counterShare, UTILITY, useUtility, blockedBy, WEATHER_TURNS, weightOf, healShare } from "./abilities.js";
-import { locks, contactStatus, rampageAfter, forcedMove, lostTurn, RAMPAGE, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY, confuseTurns, confusedTurn, CONFUSE_POWER, sleepTurns, abilityOf, abilityName, abilityText, rollAbil, isHidden, works, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageBy, stageWords, selfHurt, sayName, quickClaw, leftovers, lockOf, slotsOf, megaAbility, megaEvolve, suckerFails, knownImmune, CRASH, IGNORE_STAGES, CHOICE, canStatus, statusSkip, statusEnd, orbStatus, STATUS_SAY, SKIP_SAY, STATUS_NAMES_SHORT } from "./abilities.js";
+import { badDreams, locks, contactStatus, rampageAfter, forcedMove, lostTurn, RAMPAGE, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY, confuseTurns, confusedTurn, CONFUSE_POWER, sleepTurns, abilityOf, abilityName, abilityText, rollAbil, isHidden, works, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageBy, stageWords, selfHurt, sayName, quickClaw, leftovers, lockOf, slotsOf, megaAbility, megaEvolve, suckerFails, knownImmune, CRASH, IGNORE_STAGES, CHOICE, canStatus, statusSkip, statusEnd, orbStatus, STATUS_SAY, SKIP_SAY, STATUS_NAMES_SHORT } from "./abilities.js";
 import { RAID_REST, RAID_WORK, MAX_EGGS, EGG_MS, eggsOn, outbreakOfDay, outbreakAt, outbreakPick, outbreakPace, newRaid, loadRaid, raidPhase, laysEgg, raidHit, cooldownLeft, raidReward, bossPick, BOSS_SIZE, COUNTER_MS, BOSS_PUSH } from "./events.js";
 import { restSpot, roomAt, campSeats } from "./rest.js";
 import { typeOf, TYPE_ICON, TYPES, TYPE_COLOR, typeText, typeLabel } from "./types.js";
@@ -4894,6 +4894,11 @@ export default class PokemonHerd extends View {
         let endO = 0, endW = 0, orbO = null, orbW = null;
         if (ownUp) { const e = statusEnd(so); if (e.delta) { endO = e.delta; so.hp = clamp(so.hp + e.delta, 0, 1); costSaid.own.push(e.word); } const o = orbStatus(so, ownTypesSt); if (o) { so.status = orbO = o; costSaid.own.push(STATUS_SAY[o]); } }
         if (wildUp) { const e = statusEnd(sw); if (e.delta) { endW = e.delta; sw.hp = clamp(sw.hp + e.delta, 0, 1); costSaid.wild.push(e.word); } const o = orbStatus(sw, wildTypesSt); if (o) { sw.status = orbW = o; costSaid.wild.push(STATUS_SAY[o]); } }
+        // Bad Dreams (Darkrai): the other asleep an eighth down as the exchange ends (it can faint of it, as the games).
+        if (ownUp && wildUp) {
+          const bw = badDreams(so, sw); if (bw) { endW -= bw; sw.hp = clamp(sw.hp - bw, 0, 1); costSaid.wild.push("Bad Dreams!"); }
+          const bo = badDreams(sw, so); if (bo) { endO -= bo; so.hp = clamp(so.hp - bo, 0, 1); costSaid.own.push("Bad Dreams!"); }
+        }
         // (Written back: kept for the next exchange, and for a ball's odds, statusCatch.)
         v.statuses[drop.addr] = so.status ?? null; v.pick.status = sw.status ?? null;
         v.sleeps[drop.addr] = so.status === "slp" ? so.sleep ?? 0 : 0; v.pick.sleep = sw.status === "slp" ? sw.sleep ?? 0 : 0;

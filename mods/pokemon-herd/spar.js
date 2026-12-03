@@ -9,7 +9,7 @@ import { SIG_SIDE } from "./sig-moves.js";
 import { damage, moveHow, DAMAGE_SCALE, speedOf, typesOf as typesOfKey, hpRatio, gameDamage } from "./trainer.js";
 import { RECHARGE, CONFUSE } from "./move-stages.js";
 import { pickMove, PRIORITY, DRAIN, missOf, powerOf, movesetOf } from "./moves.js";
-import { locks, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageWords, selfHurt, quickClaw, leftovers, lockOf, BATTLE_ITEMS, stageBy, megaEvolve, suckerFails, knownImmune, slotsOf, CHOICE, canStatus, sleepTurns, statusSkip, confuseTurns, confusedTurn, CONFUSE_POWER, rampageAfter, forcedMove, lostTurn, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY, moveFails, FAIL_SAY, typesNow, LOSES_TYPE, COUNTER, counterShare, UTILITY, useUtility, blockedBy, WEATHER_TURNS, weightOf } from "./abilities.js";
+import { badDreams, locks, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageWords, selfHurt, quickClaw, leftovers, lockOf, BATTLE_ITEMS, stageBy, megaEvolve, suckerFails, knownImmune, slotsOf, CHOICE, canStatus, sleepTurns, statusSkip, confuseTurns, confusedTurn, CONFUSE_POWER, rampageAfter, forcedMove, lostTurn, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY, moveFails, FAIL_SAY, typesNow, LOSES_TYPE, COUNTER, counterShare, UTILITY, useUtility, blockedBy, WEATHER_TURNS, weightOf } from "./abilities.js";
 import { battleBoost } from "./weather.js";
 
 export const SPAR_TURNS = 3; // rounds, each one move apiece, at most
@@ -308,6 +308,11 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
     // Leftovers: a sixteenth back to each still up.
     const fed = [];
     for (const k of ["a", "b"]) { ab[k].hp = hp[k]; const l = hp[k] > 0 ? leftovers(ab[k]) : 0; if (l) { hp[k] += l; fed.push(`${k}:leftovers`); turns.at(-1) && (turns.at(-1).left = { ...(turns.at(-1).left ?? {}), [k]: hp[k] }); } }
+    // Bad Dreams: the other asleep an eighth down (shown with the round's last turn, as Leftovers).
+    for (const k of ["a", "b"]) {
+      const o = other(k), bd = hp[k] > 0 && hp[o] > 0 ? badDreams(ab[k], { status: st[o].status, ab: ab[o].ab }) : 0;
+      if (bd) { hp[o] = Math.max(0, hp[o] - bd); ab[o].hp = hp[o]; fed.push(`${k}:bad-dreams`); turns.at(-1) && (turns.at(-1).left = { ...(turns.at(-1).left ?? {}), [o]: hp[o] }); }
+    }
     const boosted = once([...tag("a", endTurn(ab.a)), ...tag("b", endTurn(ab.b)), ...fed]);
     ab.a.out = (ab.a.out ?? 0) + 1; ab.b.out = (ab.b.out ?? 0) + 1; // (its turns out: Fake Out only on its first)
     ab.a.protecting = ab.b.protecting = false; // (Protect: this round only)

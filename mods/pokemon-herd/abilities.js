@@ -92,6 +92,7 @@ export const WORKS = new Set([
   "pickup", "honey-gather", "flame-body", "magma-armor", "static", "magnet-pull", "harvest", "synchronize",
   "poison-point", // (Static, Flame Body too, in battle: a status on touching it, contactStatus)
   "regenerator", "natural-cure", // switching out (main.js): a third of its health back; its status gone
+  "bad-dreams", // (the other asleep: an eighth of its health at each round's end, badDreams)
 ]);
 export const works = (key) => WORKS.has(key);
 
@@ -622,6 +623,9 @@ export function contactStatus(def, att, move, landed, attTypes = [], rnd = Math.
 export const SKIP_SAY = { frz: "Frozen solid!", par: "Fully paralyzed!", slp: "Fast asleep!", thaw: "It thawed out!", wake: "It woke up!" };
 // The end of an exchange: its burn or poison (Poison Heal: an eighth back instead; Heatproof: a
 // burn's halved; Magic Guard: none), as a health change (negative: hurt) and its words.
+// Bad Dreams (Darkrai): the other asleep loses an eighth of its health at the round's end, as the
+// games (Magic Guard: none; it can knock it out). → the share it loses, 0 for none.
+export const badDreams = (holder, other) => (holder?.ab === "bad-dreams" && other?.status === "slp" && other?.ab !== "magic-guard" ? 1 / 8 : 0);
 export function statusEnd(side) {
   if (side.ab === "magic-guard") return { delta: 0, word: "" };
   if (side.status === "psn") return side.ab === "poison-heal" ? { delta: 1 / 8, word: "Poison Heal" } : { delta: -1 / 8, word: "Hurt by poison!" };

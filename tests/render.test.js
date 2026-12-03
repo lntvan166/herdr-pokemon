@@ -2694,3 +2694,22 @@ test("a wild fight: Protect blocks its blow; Counter returns it; Recover at full
   const sun = wildOnce(143, ["Sunny Day"], 16);
   assert.deepEqual(sun.wx, { id: "sunny", left: 4 });
 });
+
+// Bad Dreams in a wild fight: a sleeping wild one loses an eighth as the exchange ends ("Bad Dreams!").
+test("a wild fight: Darkrai's Bad Dreams takes an eighth from one asleep as the exchange ends", () => {
+  seed();
+  setPanes({ ...H.store.get(ids.MOD).panes, p1: { dex: 491, jobs: 1, mega: "off", moves: ["Dark Void"], abil: 0 } });
+  const st = view({ rows: 1, scale: 0.75 });
+  st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+  const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+  const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+  st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+  st.tick(cx);
+  const now = Date.now();
+  st.visitor = { id: "bd", pick: { dex: 143, hp: 0.9, status: "slp", sleep: 2, abil: 0 }, dir: "l", row: 0, from: 800, to: -40, start: now - 2000, dur: 60000, x: 800, purse: 0, gift: "none", giftAt: now - 9000 };
+  Object.assign(st.mons.t1, { x: 760, moving: false, react: null, restUntil: 0, battleUntil: 0, sparNotes: [] });
+  st.dropAt = { addr: "t1", dizzy: false };
+  st.tick(cx);
+  const fx = st.visitor.fight;
+  assert.ok(fx.left && fx.left.wild <= -0.125 + 1e-9, `an eighth down at the end (${fx.left?.wild})`);
+});
