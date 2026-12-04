@@ -212,7 +212,8 @@ export function battle(a, b, A, B, now, rnd = Math.random, at = null) {
 // one per turn, for fx.js), and the other flinches as it lands (a `blow` step carrying the move,
 // the damage and the health it's left with; a miss: no flinch). Then the winner celebrates (🎉,
 // `result: "win"`) and the loser sits dizzy (💫). Sets a.react and b.react ({ seq, until, face,
-// shots, sts: its main status as it changes, { at, status } }) and lastSpar; returns when it's over. `at`: as battle().
+// shots, sts: its main status as it changes, { at, status }; modes: Morpeko's mode as it turns, { at,
+// hangry }, from `mode0`) and lastSpar; returns when it's over. `at`: as battle().
 export const DUEL_FLY = 420; // a move's flight, launch to landing
 // How long a note stays up ("It's burned!", "It flinched!").
 export const NOTE_MS = 1100;
@@ -227,6 +228,7 @@ export function duel(a, b, A, B, now, fight, at = null) {
   const cur = { a: fight.statusStart?.a ?? null, b: fight.statusStart?.b ?? null }, sts = { a: [], b: [] };
   const statusTo = (k, s, when) => { if (cur[k] !== s) { cur[k] = s; sts[k].push({ at: when, status: s }); } };
   const given = (k, e, when) => { if (MAIN_STATUS.includes(e)) statusTo(k, e, when); };
+  const modes = { a: [], b: [] };
   if (at?.back) {
     seq.a.push({ at: now, until: now + at.back, anim: reactionAnim("hopBack", A.has) });
     seq.b.push({ at: now, until: now + at.back, anim: reactionAnim("hopBack", B.has) });
@@ -234,8 +236,12 @@ export function duel(a, b, A, B, now, fight, at = null) {
   }
   for (const tn of fight.turns) {
     const k = tn.by, dk = k === "a" ? "b" : "a", S = side[k], D = side[dk];
-    // Leftovers at the round's end (spar.js `left`: each one's health after): its words, its bar.
-    const leftNotes = () => { if (!tn.left) return; for (const [kk, h] of Object.entries(tn.left)) seq[kk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["recoil", "Leftovers"], hp: h }); t += NOTE_MS + 100; };
+    // The round's end: Leftovers (spar.js `left`: each one's health after), its words, its bar; then
+    // Hunger Switch (`mode`: Morpeko's new mode), its words as it turns.
+    const leftNotes = () => {
+      if (tn.left) { for (const [kk, h] of Object.entries(tn.left)) seq[kk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["recoil", "Leftovers"], hp: h }); t += NOTE_MS + 100; }
+      if (tn.mode) { for (const [kk, h] of Object.entries(tn.mode)) { modes[kk].push({ at: t, hangry: h }); seq[kk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["util", h ? "Hangry Mode!" : "Full Belly Mode!"] }); } t += NOTE_MS + 100; }
+    };
     // It woke up (asleep before): said first, then its turn.
     if (tn.woke) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["skip", "wake"] }); statusTo(k, null, t); t += NOTE_MS + 100; }
     if (tn.thaw) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["skip", "thaw"] }); statusTo(k, null, t); t += NOTE_MS + 100; }
@@ -301,8 +307,8 @@ export function duel(a, b, A, B, now, fight, at = null) {
   const end = t + 1700;
   a.dir = pos.b > pos.a ? "r" : "l";
   b.dir = pos.a > pos.b ? "r" : "l";
-  a.react = { seq: seq.a, until: end, face: a.dir, shots: shots.a, sts: sts.a };
-  b.react = { seq: seq.b, until: end, face: b.dir, shots: shots.b, sts: sts.b };
+  a.react = { seq: seq.a, until: end, face: a.dir, shots: shots.a, sts: sts.a, modes: modes.a, mode0: !!fight.modeStart?.a };
+  b.react = { seq: seq.b, until: end, face: b.dir, shots: shots.b, sts: sts.b, modes: modes.b, mode0: !!fight.modeStart?.b };
   a.lastSpar = b.lastSpar = now;
   return end;
 }

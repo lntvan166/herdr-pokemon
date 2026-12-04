@@ -9,7 +9,7 @@
 export const SIG_MOVES = {
   "Bolt Beak": { type: "electric", power: 85, physical: true, dex: [880, 881], acc: 100 },
   "Fishious Rend": { type: "water", power: 85, physical: true, dex: [882, 883], acc: 100 },
-  "Aura Wheel": { type: "electric", power: 110, physical: true, dex: [877], acc: 100 },
+  "Aura Wheel": { type: "electric", power: 110, physical: true, dex: [877], acc: 100, hunger: true }, // (Dark in Hangry Mode: moves.js withMode)
   "Double Iron Bash": { type: "steel", power: 120, physical: true, dex: [809], acc: 100 },
   "Plasma Fists": { type: "electric", power: 100, physical: true, dex: [807], acc: 100 },
   "Multi-Attack": { type: "normal", power: 120, physical: true, dex: [773], acc: 100 },

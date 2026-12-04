@@ -121,6 +121,9 @@ export const exclusiveOf = (attacker) => {
   const dex = parseInt(attacker, 10), form = String(attacker).match(/f\d+/)?.[0] ?? "", key = `${dex}${form}`;
   return Object.entries(EXCLUSIVE).filter(([, m]) => (m.keys ? m.keys.includes(key) : m.dex.includes(dex) && (m.form == null || m.form === form))).map(([name, m]) => ({ type: m.type, name, physical: m.physical, exclusive: true }));
 };
+// A move as its user's mode makes it: Aura Wheel (`hunger`) is Dark in Morpeko's Hangry Mode, else
+// Electric (abilities.js endTurn: Hunger Switch; `hangry` its side's mode now).
+export const withMode = (m, hangry) => (hangry && EXCLUSIVE[m.name]?.hunger ? { ...m, type: "dark" } : m);
 // Moving first whatever the Speed (+1, as the games' Ice Shard); healing by part of the damage done.
 // The games' priority: +1 Quick Attack, Mach Punch, Aqua Jet…; +2 Extreme Speed (first even before
 // those). (Grassy Glide: only in Grassy Terrain, which there isn't here.)
@@ -317,7 +320,8 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   // A Choice item: only the move it chose first (`how.lock`) while it stays in. `how.force`: the one
   // it must use (a rampage's, a two-turn move's hit: abilities.js forcedMove), as it is, not risen.
   // `how.last`: its move the turn before (Gigaton Hammer, Blood Moon: never twice in a row, NO_REPEAT).
-  const all = movesetOf(attacker, how.moves), forced = how.force ? all.filter((m) => m.name === how.force) : [];
+  // `how.hangry`: Morpeko in Hangry Mode (withMode: Aura Wheel Dark).
+  const all = movesetOf(attacker, how.moves).map((m) => withMode(m, how.hangry)), forced = how.force ? all.filter((m) => m.name === how.force) : [];
   const locked = how.lock ? all.filter((m) => m.name === how.lock) : [];
   const fresh = (l) => { const ok = l.filter((m) => !(NO_REPEAT.has(m.name) && m.name === how.last)); return ok.length ? ok : l; };
   const set = forced.length ? forced : locked.length ? locked : fresh(all);

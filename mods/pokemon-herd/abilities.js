@@ -93,6 +93,7 @@ export const WORKS = new Set([
   "poison-point", // (Static, Flame Body too, in battle: a status on touching it, contactStatus)
   "regenerator", "natural-cure", // switching out (main.js): a third of its health back; its status gone
   "bad-dreams", // (the other asleep: an eighth of its health at each round's end, badDreams)
+  "hunger-switch", // (Morpeko: Full Belly and Hangry Mode by turns, endTurn; Aura Wheel's type, moves.js withMode)
 ]);
 export const works = (key) => WORKS.has(key);
 
@@ -682,8 +683,14 @@ export function afterHit(att, def, move, r, type = move.type, rnd = Math.random)
   }
   return said;
 }
-// The end of an exchange: Speed Boost.
+// The end of an exchange: Speed Boost; Hunger Switch (Morpeko, as the games': in Full Belly Mode
+// as it comes in, then Hangry Mode, and back, at the end of each turn it's still up; `side.hangry`).
 export function endTurn(side) {
+  if (side.ab === "hunger-switch") {
+    if (!((side.hp ?? 1) > 0)) return [];
+    side.hangry = !side.hangry;
+    return ["hunger-switch"];
+  }
   if (side.ab !== "speed-boost" || side.st.spe >= 6) return [];
   side.st.spe += 1;
   return ["speed-boost"];

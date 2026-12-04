@@ -33,6 +33,25 @@ test("duel: each turn its move flies and the other flinches with the health it's
   assert.ok(end > win.at);
 });
 
+test("Morpeko's Hunger Switch: Full Belly, then Hangry Mode each turn; Aura Wheel Electric, then Dark; the duel draws each turn", () => {
+  const rng = (s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+  const fight = sparTurns({ key: "877", ab: "hunger-switch", moves: ["Aura Wheel"] }, { key: "242", ab: "" }, rng(12345)); // (Blissey: it lasts two rounds)
+  assert.equal(fight.modeStart.a, false); // Full Belly Mode as it comes in
+  let hangry = fight.modeStart.a;
+  const wheels = [];
+  for (const t of fight.turns) {
+    if (t.by === "a" && t.move?.name === "Aura Wheel") { assert.equal(t.move.type, hangry ? "dark" : "electric"); wheels.push(t.move.type); }
+    if (t.mode && "a" in t.mode) { assert.equal(t.mode.a, !hangry); hangry = t.mode.a; }
+  }
+  assert.deepEqual(wheels.slice(0, 2), ["electric", "dark"]);
+  const S = { has: new Set(["Attack", "Hurt"]), msOf: () => 600, icon: "⭐" };
+  const a = { x: 100 }, b = { x: 200 };
+  duel(a, b, S, S, 0, fight);
+  assert.deepEqual(a.react.modes.map((s) => s.hangry), fight.turns.filter((t) => t.mode && "a" in t.mode).map((t) => t.mode.a));
+  assert.ok(a.react.seq.some((s) => s.note?.[1] === "Hangry Mode!"));
+  assert.deepEqual(b.react.modes, []); // (no Hunger Switch: no mode)
+});
+
 test("records: today's only, each pair of Pokémon's, from either side; the oldest forgotten past MAX_RECORDS", () => {
   const D = 100;
   let r = withResult(undefined, "p1#6", "p2#9", D);
