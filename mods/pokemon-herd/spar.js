@@ -8,7 +8,7 @@ import { EXTRA_SIDE } from "./more-moves.js";
 import { SIG_SIDE } from "./sig-moves.js";
 import { damage, moveHow, DAMAGE_SCALE, speedOf, typesOf as typesOfKey, hpRatio, gameDamage } from "./trainer.js";
 import { RECHARGE, CONFUSE } from "./move-stages.js";
-import { pickMove, PRIORITY, DRAIN, missOf, powerOf, movesetOf } from "./moves.js";
+import { pickMove, PRIORITY, DRAIN, missOf, powerOf, movesetOf, withMode } from "./moves.js";
 import { badDreams, locks, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageWords, selfHurt, quickClaw, leftovers, lockOf, BATTLE_ITEMS, stageBy, megaEvolve, suckerFails, knownImmune, slotsOf, CHOICE, canStatus, sleepTurns, statusSkip, confuseTurns, confusedTurn, CONFUSE_POWER, rampageAfter, forcedMove, lostTurn, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY, moveFails, FAIL_SAY, typesNow, LOSES_TYPE, COUNTER, counterShare, UTILITY, useUtility, blockedBy, WEATHER_TURNS, weightOf } from "./abilities.js";
 import { battleBoost } from "./weather.js";
 
@@ -87,6 +87,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
   const turns = [];
   // Their abilities: each one's side (stages of its own, as abilities.js keeps them).
   const ab = { a: ka ? { ...ka.ab, hp: hp.a } : newSide(A.ab, hp.a, { item: A.held, nfe: A.nfe }), b: kb ? { ...kb.ab, hp: hp.b } : newSide(B.ab, hp.b, { item: B.held, nfe: B.nfe }) }; // (and what each holds)
+  const modeStart = { a: !!ab.a.hangry, b: !!ab.b.hangry }; // (Morpeko: Hangry Mode as it comes in, a friend's battle's one still out)
   const met = meet(ab.a, ab.b, ka ? "b" : kb ? "a" : null);
   // Mega Evolved: in with its own ability (Intimidate), then its Mega's (`megaAb`), as the games'.
   for (const [k, o] of [["a", "b"], ["b", "a"]]) {
@@ -131,10 +132,12 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       const best = Math.max(0, ...movesetOf(Y.key, Y.moves).filter((f) => !f.status && (!c.kind || (c.kind === "physical") === !!f.physical)).map(dmgOf(Y, X, me)));
       return best >= hp[me] ? 0 : counterShare(m.name, { dmg: best, physical: c.kind ? c.kind === "physical" : true }, hpRatio(X.key, Y.key));
     };
-    const how = (X, Y, to) => ({ targetSize: Y.size, moves: X.moves, weather, lock: lockOf(ab[by(to)]), last: ab[by(to)].last, targetConfused: ab[to].confused ?? 0, immune: (m) => knownImmune(ab[to], m, slotsOf(parseInt(side[to].key, 10))), ai: true, stages: ab[by(to)].st, selfHp: hp[by(to)], first: round === 0, selfStatus: st[by(to)].status ?? null,
+    // (Morpeko's Aura Wheel as its mode makes it: `hangry`, its foe's in what it fears from it.)
+    const foeSet = (Y, to) => movesetOf(Y.key, Y.moves).map((m) => withMode(m, ab[to].hangry));
+    const how = (X, Y, to) => ({ targetSize: Y.size, moves: X.moves, hangry: !!ab[by(to)].hangry, weather, lock: lockOf(ab[by(to)]), last: ab[by(to)].last, targetConfused: ab[to].confused ?? 0, immune: (m) => knownImmune(ab[to], m, slotsOf(parseInt(side[to].key, 10))), ai: true, stages: ab[by(to)].st, selfHp: hp[by(to)], first: round === 0, selfStatus: st[by(to)].status ?? null,
       fails: (m) => moveFails(m, failCtx(by(to), to, (PRIORITY[m.name] ?? 0) < 0 && willHurt(to))), targetStatus: st[to].status ?? null, dmgOf: (m) => (COUNTER[m.name] ? counterGuess(X, Y, to, m) : dmgOf(X, Y, to)({ ...m, power: guess(to, m) })), targetHp: hp[to], slower: speed(to) > speed(by(to)),
       selfAb: ab[by(to)].ab, protectRun: ab[by(to)].protectRun ?? 0, foeIdle: !willHurt(to),
-      threatened: movesetOf(Y.key, Y.moves).some((m) => !m.status && dmgOf(Y, X, by(to))(m) >= hp[by(to)]), foeBest: Math.max(0, ...movesetOf(Y.key, Y.moves).filter((m) => !m.status).map(dmgOf(Y, X, by(to)))) });
+      threatened: foeSet(Y, to).some((m) => !m.status && dmgOf(Y, X, by(to))(m) >= hp[by(to)]), foeBest: Math.max(0, ...foeSet(Y, to).filter((m) => !m.status).map(dmgOf(Y, X, by(to)))) });
     // Resting after Giga Impact (RECHARGE): no move. Held to one (a rampage: abilities.js forcedMove): that one.
     const pick = (X, Y, to) => {
       if (ab[by(to)].recharge) return { name: "", type: "normal", status: true, stages: [], resting: true };
@@ -317,17 +320,21 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       const o = other(k), bd = hp[k] > 0 && hp[o] > 0 ? badDreams(ab[k], { status: st[o].status, ab: ab[o].ab }) : 0;
       if (bd) { hp[o] = Math.max(0, hp[o] - bd); ab[o].hp = hp[o]; fed.push(`${k}:bad-dreams`); turns.at(-1) && (turns.at(-1).left = { ...(turns.at(-1).left ?? {}), [o]: hp[o] }); }
     }
+    const mode0 = { a: !!ab.a.hangry, b: !!ab.b.hangry };
     const boosted = once([...tag("a", endTurn(ab.a)), ...tag("b", endTurn(ab.b)), ...fed]);
+    // Hunger Switch: the mode each turned to (`mode` { a?, b? } on the round's last turn: react.js duel draws it).
+    const turned = Object.fromEntries(["a", "b"].filter((k) => !!ab[k].hangry !== mode0[k]).map((k) => [k, !!ab[k].hangry]));
     ab.a.out = (ab.a.out ?? 0) + 1; ab.b.out = (ab.b.out ?? 0) + 1; // (its turns out: Fake Out only on its first)
     ab.a.protecting = ab.b.protecting = false; // (Protect: this round only)
     if (wx && --wx.left <= 0) wx = null; // (the battle's weather, a round less; over: the strip's again)
     weather = wx ? wx.id : weather0;
     const last = turns.at(-1);
     if (boosted.length && last) last.abil = [...(last.abil ?? []), ...boosted];
+    if (Object.keys(turned).length && last) last.mode = { ...(last.mode ?? {}), ...turned };
   }
   const first = speedOf(A.key, A) >= speedOf(B.key, B) ? "a" : "b";
   const winner = hp.a === hp.b ? first : hp.a > hp.b ? "a" : "b";
-  return { turns, winner, hp, entry: { a: met.a, b: met.b }, entryStages: met.stages, statusStart, // (entryStages: Intimidate's Atk −1 on each; statusStart: each one's status as it came in)
+  return { turns, winner, hp, entry: { a: met.a, b: met.b }, entryStages: met.stages, statusStart, modeStart, // (entryStages: Intimidate's Atk −1 on each; statusStart: each one's status as it came in; modeStart: Morpeko's mode)
     stay: { a: { st: st.a, ab: ab.a }, b: { st: st.b, ab: ab.b }, wx: wx ? { ...wx } : null } }; // (each as it's left, for winner stays; the battle's weather)
 }
 

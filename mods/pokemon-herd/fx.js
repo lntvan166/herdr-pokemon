@@ -289,8 +289,9 @@ export function signatureParts(type, x0, x1, y, seed = 1, style = null, name = n
   const g = y + SIG_GROUND, sky = Math.max(2, y - 46);
   const ring = (at, x, yy, d0, d1, color, ms = 420, o = 0.9) => P(at, ms, O(x, yy, d0, d0, o), O(x, yy, d1, d1, 0), color, { round: true, ring: true });
   const flash = (at, x, yy, d, color, ms = 260) => P(at, ms, O(x, yy, d * 0.4, d * 0.4, 1), O(x, yy, d, d, 0), color, { round: true });
-  // A Pokémon's own move with a look of its own (fx-moves.js SIGNATURE: Judgment).
-  if (SIGNATURE[name]) return SIGNATURE[name]({ x0, x1, y, g, sky, dir, dist, mid, st, rnd, P, O, ring, flash });
+  // A Pokémon's own move with a look of its own (fx-moves.js SIGNATURE: Judgment); `type` as it's
+  // used (Aura Wheel's Dark in Hangry Mode).
+  if (SIGNATURE[name]) return SIGNATURE[name]({ type, x0, x1, y, g, sky, dir, dist, mid, st, rnd, P, O, ring, flash });
   // Risen to its type's strongest (moves.js TOP_MOVE) that's one of the games' others (Zap Cannon,
   // High Jump Kick, Foul Play, Double Iron Bash): its own look (fx-arch.js), a kick where it lands,
   // a ball flying, lit gold as it lands (the type's scene was the old one's: Thunder's cloud).

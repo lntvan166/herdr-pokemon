@@ -22,7 +22,11 @@ with its reason; the tests (`tests/trainer.test.js`, `tests/items.test.js`) pin 
   (`newSide`: ability, health, stages) while the two face each other: `meet` (Intimidate…),
   `speedMul` (Swift Swim…, stages), `immuneTo` (the move picked again, twice at most), `onHit` (the
   games' multipliers, accuracy and crit abilities, immunities and what they give), `afterHit`
-  (Moxie, Justified…), `endTurn` (Speed Boost), `sturdyHolds`; a trainer's next one out keeps
+  (Moxie, Justified…), `endTurn` (Speed Boost; Hunger Switch: Morpeko comes in in Full Belly Mode
+  and turns to Hangry Mode and back at each turn's end, `side.hangry`; its Aura Wheel Electric, then
+  Dark, `moves.js withMode`, drawn yellow or violet; Hangry Mode drawn with SpriteCollab's form 0001
+  while the battle lasts: `react.js duel` `modes` in a spar, `v.fight.modes` against a wild or
+  trainer's one, "Hangry Mode!" over it), `sturdyHolds`; a trainer's next one out keeps
   yours' stages. Shown over their heads (`fight.words`). Out of battle: the first agent's Pokémon
   leads (`lead`: Static/Magnet Pull/Flash Fire/Storm Drain/Lightning Rod/Harvest draw half the
   walkers of their type, `lure`; Synchronize its nature on a catch half the time); Pickup and Honey

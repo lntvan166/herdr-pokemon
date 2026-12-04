@@ -72,7 +72,7 @@ import { ITEMS, STONES, loadBag, addItem, mark, PRICE, money, sell, sellPrice, v
 import { forEachSafe, logOnce } from "./safe.js";
 import { layoutTags } from "./tags.js";
 import { releasePay, releasable, SORTS, sortBox, duplicates } from "./box.js";
-import { pickMove, movesetOf, learnableOf, chosenOf, MAX_MOVES, MOVES, TOP_MOVE, powerOf, missOf, PRIORITY, DRAIN, EXCLUSIVE, NO_REPEAT, isOdd } from "./moves.js";
+import { pickMove, movesetOf, learnableOf, chosenOf, MAX_MOVES, MOVES, TOP_MOVE, powerOf, missOf, PRIORITY, DRAIN, EXCLUSIVE, NO_REPEAT, isOdd, withMode } from "./moves.js";
 import { MULTI_POWER, FIXED_MOVES, ODD_MOVES } from "./more-moves.js";
 import { SELF_STAGES as GEN_SELF, RECOIL as GEN_RECOIL, RECHARGE, CONFUSE } from "./move-stages.js";
 import { SIG_SELF, SIG_RECOIL } from "./sig-moves.js";
@@ -91,6 +91,8 @@ import { sparTurns, withResult, recordOf, whoOf, NOTE_TEXT, STATUS_COLOR, SIDE_E
 import { newCode, parseCode, fighterOf, clampFighter, trainerName, LAN_ROOM_MS, LAN_STEP_MS, LAN_SAY_MS, LAN_NOBODY, lanStartAt, lanErrorText, lanLine, lanPick, lanPlay, lanResultText, withLanResult, lanRecordOf } from "./lan.js";
 import { makeRelay, ntfyDeps, hostRoom, joinRoom, RelayTimeout } from "./lan-relay.js";
 const STAGE_STATS = ["atk", "def", "spa", "spd", "spe"];
+// Morpeko, and its Hangry Mode's sprites (SpriteCollab's form 0001): drawn so in a battle by turns (Hunger Switch).
+const MORPEKO = 877, HANGRY_FORM = "0001";
 import { duel } from "./react.js";
 import { reactionAnim, focusEdge, onFocus, onStatus, onSeason, onFidget, onCelebrate, battle, battleSpots, reactIcon, sparPair, teasePair, attackPair, teaseSpot, onPoke, TEASE_GAP, shaken, dropTarget, onDizzy, SPAR_GAP, onCombo, COMBO_GAP, onStir, sleepAfter, effectiveMood, pose, megaShown } from "./react.js";
 import { blowWord, MAX_GAP, EVOLVE_MS, EVOLVE_BURST, EVOLVE_WHITE, EVOLVE_SWAPS, evolveShape, MEGA_MS, MEGA_BURST, HATCH_SHAKE, HATCH_MS, RAINBOW, MEGA_STYLE, GOLD_STYLE, residueOf, RESIDUE_FROM, RESIDUE_MS, RESIDUE_FADE, statusAura, AURA_GIVEN, AURA_TICK, AURA_SKIP, AURA_THAW, VOLLEY, ARC_PEAK, dashAt, HITSTOP, MEGA_SHORT, megaTiming, megaParts, megaTimes, fightGap, specialParts, specialTimes, stopOf, stopOfMove, physicalParts, physicalTimes, signatureParts, signatureTimes, MISS_WORD, MISS_KNOCK, slashParts, speedLines, CHARGE_MS, travelOf, chargeParts, damageText, launchSound, hitSound, moveStyle, shotParts, power, burstParts, knockOf, effectWord, wildSpot, KNOCK_OUT, KNOCK_BACK, SHAKE_MS, THROW_UP, THROW_DOWN, INTO_BALL, SHAKE_FROM, SHAKE_EVERY, WOBBLE, wobbling, throwEnd, MOVE } from "./fx.js";
@@ -1208,6 +1210,7 @@ function moveFacts(m, key) {
   if (cond) out.push(cond);
   if (m.name === "Plasma Fists") out.push("Once it lands: Normal moves after it this turn are Electric");
   if (EXCLUSIVE[m.name]?.judgment) out.push("Its type: whichever does most to the target");
+  if (EXCLUSIVE[m.name]?.hunger) out.push("Its type: Electric in Full Belly Mode, Dark in Hangry Mode (Hunger Switch turns it each turn)");
   if (EXCLUSIVE[m.name]?.flying) out.push("Hits Flying types too (no Ground immunity), for neutral damage");
   if (RECHARGE.includes(m.name)) out.push("Must rest its next turn (not when risen 1 in 8)");
   if (RAMPAGE.has(m.name)) out.push("Locks it in 2 to 3 turns, then confuses it (not Own Tempo)");
@@ -1448,6 +1451,30 @@ export default class PokemonHerd extends View {
       if (mega?.walkR) { mega.megaShown = true; return mega; }
     }
     return this.sprites[spriteKey(pick)];
+  }
+  // Morpeko as its mode in a battle makes it (`hangry`: true, false, or null for no battle on): its
+  // Hangry Mode's sprites, or its Full Belly Mode's; till that set's in, as it is.
+  modeLook(pick, hangry) {
+    if (hangry == null || pick?.dex !== MORPEKO) return pick;
+    const { form: _f, ...full } = pick;
+    const look = hangry ? { ...full, form: HANGRY_FORM } : full;
+    return this.sprites[spriteKey(dressed(look))]?.walkR ? look : pick;
+  }
+  // Its mode now, or null (none in a battle): a spar's as it plays (react.js duel `modes`); facing a
+  // wild or trainer's Pokémon, its side's (abilities.js endTurn), turned once this exchange is over.
+  ownMode(addr, m, now) {
+    const r = m?.react;
+    if (r?.modes && now < r.until) return r.modes.reduce((h, s) => (now >= s.at ? s.hangry : h), r.mode0);
+    const v = this.visitor, o = v?.abil?.own === addr ? v.abil.o : null;
+    if (o?.ab !== "hunger-switch") return null;
+    const f = v.fight?.own === addr ? v.fight.modes : null;
+    return f && "own" in f && now < f.at ? !o.hangry : !!o.hangry;
+  }
+  wildMode(v, now) {
+    const w = v?.abil?.w;
+    if (w?.ab !== "hunger-switch") return null;
+    const f = v.fight?.modes;
+    return f && "wild" in f && now < f.at ? !w.hangry : !!w.hangry;
   }
 
   // The status its Mega follows: battling a wild one, it Mega Evolves as if working (unless its
@@ -2326,6 +2353,7 @@ export default class PokemonHerd extends View {
       v.broke = now;
       v.throw = null;
     }
+    if (v.pick.dex === MORPEKO) this.want({ ...v.pick, form: HANGRY_FORM }, cx); // (its Hangry Mode, for a battle)
     const meta = this.spriteFor(v.pick, "idle");
     if (!v.start) {
       // It sets off once its sprite is in; one that can't be had in a minute doesn't come.
@@ -3164,7 +3192,7 @@ export default class PokemonHerd extends View {
     const stripScale = scale; // (a trainer is drawn at the strip's scale, not its Pokémon's: an Alpha's made it bigger)
     if (v?.pick.alpha) scale *= ALPHA_SIZE; // an Alpha: bigger
     if (v) scale *= drawSize(v.pick.size); // its size (weather.js): an XXL bigger, an XXS smaller
-    const meta = v?.start && this.spriteFor(v.pick, "idle");
+    const meta = v?.start && this.spriteFor(this.modeLook(v.pick, this.wildMode(v, Date.now())), "idle");
     if (!meta?.walkR) return;
     const t = theme();
     const s = meta[v.dir === "r" ? "walkR" : "walkL"];
@@ -3582,7 +3610,7 @@ export default class PokemonHerd extends View {
     const key = fighterKey(pk.dex, { form: pk.form, mega: mega ? (megaForm(pk.dex, pk.megaKind)?.kind ?? "") : null }), wildKey = fighterKey(v.pick.dex, { form: v.pick.form });
     const lock = v.abil?.own === drop.addr ? lockOf(v.abil.o) : null, last = v.abil?.own === drop.addr ? v.abil.o?.last : null;
     // (Gigaton Hammer, Blood Moon: not offered the turn after it was used, moves.js NO_REPEAT; all of them if that left none.)
-    const known = movesetOf(key, chosenFor(pk, key)).filter((m) => !lock || m.name === lock), fresh = known.filter((m) => !(NO_REPEAT.has(m.name) && m.name === last));
+    const known = movesetOf(key, chosenFor(pk, key)).map((m) => withMode(m, v.abil?.own === drop.addr && v.abil.o?.hangry)).filter((m) => !lock || m.name === lock), fresh = known.filter((m) => !(NO_REPEAT.has(m.name) && m.name === last));
     const set = fresh.length ? fresh : known;
     tr.choosing = { addr: drop.addr, at: now, until: now + CHOOSE_MS, drop: { ...drop }, moves: set.map((m) => ({ name: m.name, type: m.type, physical: m.physical, status: !!m.status, eff: m.status ? 1 : v.abil?.w && knownImmune(v.abil.w, m, slotsOf(v.pick.dex, v.pick.form)) ? 0 : effectOn(m.type, wildKey) })) }; // (×0 too for an ability it's shown: Levitate)
     tr.nextAt = null;
@@ -3837,6 +3865,7 @@ export default class PokemonHerd extends View {
       for (const a of list) {
         const p = ids[a.address];
         this.want(p, cx);
+        if (p.dex === MORPEKO) this.want({ ...p, form: HANGRY_FORM }, cx); // its Hangry Mode, for a battle (Hunger Switch)
         if (megaShown(p, this.megaStatus(a))) this.want(p, cx, true); // its Mega, fetched when first needed
       }
     }
@@ -4590,7 +4619,7 @@ export default class PokemonHerd extends View {
         // weaken it, not knock it out (`catching`: its quick move first when slower and in danger);
         // a wild one any of its moves (the games' wild ones have no AI).
         // (A trainer's: its own four, a setup move among them, trainers.js withSetup.)
-        const ownSet = movesetOf(ownKey, chosenFor(pk, ownKey)), wildSet = movesetOf(wildKey, v.pick.moves);
+        const ownSet = movesetOf(ownKey, chosenFor(pk, ownKey)).map((m) => withMode(m, so.hangry)), wildSet = movesetOf(wildKey, v.pick.moves).map((m) => withMode(m, sw.hangry));
         const ownHpNow = so.hp ?? 1;
         // What a move that can fail goes by (abilities.js moveFails): `me` its user's side, `foe` the
         // other's, their keys; `hurt` it's been hurt this exchange (or, guessing, the other will hurt it
@@ -4609,13 +4638,13 @@ export default class PokemonHerd extends View {
         };
         // Setup moves (Swords Dance): each one's stages, health, its first turn facing this one.
         // (Held to a move, abilities.js forcedMove: Outrage's rampage, that one.)
-        let om = moveAt(ownKey, wildKey, sw, { ...(sw.typeAs ? { targetTypes: [sw.typeAs] } : {}), targetSize: v.pick.size, moves: drop.move && !forcedMove(so) ? [drop.move] : chosenFor(pk, ownKey), weather, lock: lockOf(so), force: forcedMove(so), last: so.last, immune: (m) => knownImmune(sw, m, slotsOf(v.pick.dex, v.pick.form)), // (Choose moves: the one you picked)
+        let om = moveAt(ownKey, wildKey, sw, { ...(sw.typeAs ? { targetTypes: [sw.typeAs] } : {}), targetSize: v.pick.size, hangry: !!so.hangry, moves: drop.move && !forcedMove(so) ? [drop.move] : chosenFor(pk, ownKey), weather, lock: lockOf(so), force: forcedMove(so), last: so.last, immune: (m) => knownImmune(sw, m, slotsOf(v.pick.dex, v.pick.form)), // (Choose moves: the one you picked)
           ai: true, dmgOf: (m) => (COUNTER[m.name] ? counterGuess(m, sw, wildSet, dmgOnOwn, ownHpNow, hpRatio(ownKey, wildKey), spWild > spOwn) : dmgOnWild(guessOwn(m))), targetHp: hp, slower: spWild > spOwn, threatened: wildSet.some((m) => !m.status && dmgOnOwn(m) >= ownHpNow),
           selfAb: so.ab, protectRun: so.protectRun ?? 0, foeIdle: !willHurt(sw),
           stages: so.st, selfHp: ownHpNow, first: !so.turns, targetStatus: sw.status, targetConfused: sw.confused ?? 0, selfStatus: so.status ?? null,
           fails: (m) => moveFails(m, failCtx(so, sw, ownKey, wildKey, ownSet, !so.turns, (PRIORITY[m.name] ?? 0) < 0 && willHurt(sw))), foeBest: Math.max(0, ...wildSet.filter((m) => !m.status).map(dmgOnOwn)),
           ...(v.trainer ? {} : { catching: true, koAt: (hp > RED ? OVERKILL_GREEN : OVERKILL) * hp }) });
-        let wm = moveAt(wildKey, ownKey, so, { ...(so.typeAs ? { targetTypes: [so.typeAs] } : {}), targetSize: pk.size, weather, lock: lockOf(sw), force: forcedMove(sw), last: sw.last, moves: v.pick.moves, immune: (m) => knownImmune(so, m, slotsOf(pk.dex, pk.form)),
+        let wm = moveAt(wildKey, ownKey, so, { ...(so.typeAs ? { targetTypes: [so.typeAs] } : {}), targetSize: pk.size, hangry: !!sw.hangry, weather, lock: lockOf(sw), force: forcedMove(sw), last: sw.last, moves: v.pick.moves, immune: (m) => knownImmune(so, m, slotsOf(pk.dex, pk.form)),
           ...(v.trainer ? { ai: true, dmgOf: (m) => (COUNTER[m.name] ? counterGuess(m, so, ownSet, dmgOnWild, hp, hpRatio(wildKey, ownKey), spOwn > spWild) : dmgOnOwn(guessWild(m))), targetHp: ownHpNow, selfAb: sw.ab, protectRun: sw.protectRun ?? 0, foeIdle: !willHurt(so), slower: spOwn > spWild, threatened: ownSet.some((m) => !m.status && dmgOnWild(m) >= hp), stages: sw.st, selfHp: hp, first: !sw.turns, targetStatus: so.status, targetConfused: so.confused ?? 0, selfStatus: sw.status ?? null,
             fails: (m) => moveFails(m, failCtx(sw, so, wildKey, ownKey, wildSet, !sw.turns, (PRIORITY[m.name] ?? 0) < 0 && willHurt(so))), foeBest: Math.max(0, ...ownSet.filter((m) => !m.status).map(dmgOnWild)) } : { random: true }) });
         // Switched in, as the games': the trainer chose its move against the one that was in (it
@@ -4624,9 +4653,9 @@ export default class PokemonHerd extends View {
         if (prevIn?.pick && v.trainer) {
           const pp = prevIn.pick, pkKey = prevIn.key, pSide = prevIn.side ?? newSide("", 1);
           const dmgOnPrev = (m) => damage(wildKey, pkKey, avg, { mul: (wildTy.includes(m.type) ? 1.5 : 1) * OWN_TAKE, type: m.type, ...moveHow({ ...m, power: powerOf(m.name) }), alphaAttacker: !!v.pick.alpha, alphaTarget: !!pp.alpha, targetHp: pSide.hp ?? 1, ctx: { nb: pp.nature, na: v.pick.nature, ea: v.trainer.effort ?? TEAM_EFFORT } }).dmg;
-          const meant = moveAt(wildKey, pkKey, pSide, { targetSize: pp.size, weather, lock: lockOf(sw), force: forcedMove(sw), last: sw.last, moves: v.pick.moves, immune: (m) => knownImmune(pSide, m, slotsOf(pp.dex, pp.form)),
+          const meant = moveAt(wildKey, pkKey, pSide, { targetSize: pp.size, hangry: !!sw.hangry, weather, lock: lockOf(sw), force: forcedMove(sw), last: sw.last, moves: v.pick.moves, immune: (m) => knownImmune(pSide, m, slotsOf(pp.dex, pp.form)),
             ai: true, dmgOf: dmgOnPrev, targetHp: pSide.hp ?? 1, slower: speedOf(pkKey, { nature: pp.nature, effort: effortOf(pp) }) > spWild, threatened: false, stages: sw.st, selfHp: hp, first: !sw.turns, targetStatus: pSide.status, foeBest: 0 });
-          wm = meant.struggle ? meant : boostIn(pickMove(wildKey, ownKey, Math.random, { targetSize: pk.size, weather, moves: [meant.base ?? meant.name], meant: true, force: forcedMove(sw) }));
+          wm = meant.struggle ? meant : boostIn(pickMove(wildKey, ownKey, Math.random, { targetSize: pk.size, hangry: !!sw.hangry, weather, moves: [meant.base ?? meant.name], meant: true, force: forcedMove(sw) }));
           wm.meantFor = pp.dex; // (for its words: it struck the one that came in)
         }
         so.turns = (so.turns ?? 0) + 1; sw.turns = (sw.turns ?? 0) + 1;
@@ -4892,7 +4921,9 @@ export default class PokemonHerd extends View {
         if (v.wx && --v.wx.left <= 0) v.wx = null; // (the battle's weather, an exchange less; over: the strip's again)
         if ((sw.status ?? null) !== st0.wild) given.wild = sw.status;
         if ((so.status ?? null) !== st0.own) given.own = so.status;
-        // Speed Boost and the like, with the last hit's words (none: the first's).
+        // Speed Boost and the like, with the last hit's words (none: the first's); Hunger Switch
+        // (Morpeko's mode turning: drawn as the exchange ends, `v.fight.modes`).
+        const mode0 = { own: !!so.hangry, wild: !!sw.hangry };
         (back ? words.back : words.hit).push(...O(endTurn(so)), ...W(endTurn(sw)));
         // Leftovers: a sixteenth back as the exchange ends (each still up), shown then (fx `left`).
         const leftO = !(back?.fainted || ownRecoil?.fainted) ? leftovers(so) : 0, leftW = !(hit.fainted || wildRecoil?.fainted) ? leftovers(sw) : 0;
@@ -4965,6 +4996,14 @@ export default class PokemonHerd extends View {
           x: v.x, own: drop.addr, ownX: spot, ownName: fullName(pk.dex, pk.form), back, ownMove, wildMove, ...hit, ...(ownRecoil ? { ownRecoil } : {}), ...(wildRecoil && back ? { wildRecoil: { hp: wildRecoil.hp, final: !wildFirst } } : {}), ...(leftO || leftW || endO || endW ? { left: { own: leftO + endO, wild: leftW + endW } } : {}),
           blow: { at: hitAt, dir: away, p: hit.fainted ? 1 : om.ultimate || omHit.crit ? Math.max(0.85, power(hit.eff)) : power(hit.eff), style: moveStyle(ownMove.type, ownMove.blue), word: blowWord(hit.eff, omHit.crit), miss: omHit.miss, physical: om.physical, kb: knockMul(pk.size, v.pick.size), num: damageText(hit.dmg, hit.eff), type: ownMove.type, name: om.name },
         };
+        // Hunger Switch: each Morpeko's new mode from the exchange's end (ownMode, wildMode), its words then.
+        const turned = { ...(!!so.hangry !== mode0.own ? { own: !!so.hangry } : {}), ...(!!sw.hangry !== mode0.wild ? { wild: !!sw.hangry } : {}) };
+        if (Object.keys(turned).length) {
+          const modeAt = v.fight.until - 400, modeSay = (h) => (h ? "Hangry Mode!" : "Full Belly Mode!");
+          v.fight.modes = { at: modeAt, ...turned };
+          if ("own" in turned) dm.sparNotes = [...(dm.sparNotes ?? []).filter((n) => n.until > now), { at: modeAt, until: modeAt + SETUP_NOTE_MS, text: modeSay(turned.own), color: ABIL_COLOR }];
+          if ("wild" in turned && !v.fight.wildNote) v.fight.wildNote = { text: modeSay(turned.wild), at: modeAt, until: modeAt + SETUP_NOTE_MS };
+        }
         if (!ownStrikes || om.status || ownIdle) v.fight.blow = null; // (fainted first: no move of its own; a setup or status move, its turn lost: no blow)
         // A setup move: its words over the one that used it, as it moves (`wildNote` over theirs).
         if (ownStrikes && (om.status || ownIdle) && setupSaid.own) dm.sparNotes = [...(dm.sparNotes ?? []).filter((n) => n.until > now), { at: ownLaunch, until: ownLaunch + SETUP_NOTE_MS, text: setupSaid.own, color: STATUS_COLOR.atk }];
@@ -5949,8 +5988,10 @@ export default class PokemonHerd extends View {
       // form from the start, under the beams).
       // (And before its Mega Evolution has even begun: dropped on a wild one, it hopped off in its
       // Mega form for a tick before the effect started.)
-      const want = this.spriteFor(pick, this.megaStatus(a));
-      const base = this.sprites[spriteKey(dressed(pick))];
+      // Morpeko in a battle: as its mode makes it (Hunger Switch: Full Belly or Hangry Mode by turns).
+      const look = this.modeLook(pick, this.ownMode(a.address, m, now));
+      const want = this.spriteFor(look, this.megaStatus(a));
+      const base = this.sprites[spriteKey(dressed(look))];
       const preMega = (m.megaFx?.on && now - m.megaFx.at < megaTiming(m.megaFx.full).burst) || (want?.megaShown && m.mega === false);
       // Evolving: its old form till the burst (it showed the new one from the start).
       const evoT = m.evolveFx ? now - m.evolveFx.at : Infinity;

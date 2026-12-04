@@ -27,15 +27,17 @@ export const SIGNATURE_A = {
     for (let i = 0; i < 6; i++) out.push(P(0, 360, O(x1, y, 4, 4, 1), O(x1 + dir * (6 + rnd() * 24) * (i % 2 ? 1 : -1), y - 10 - rnd() * 22, 3, 3, 0), "#8fd3ff", { round: true, ease: "ease-out" }));
     return out.concat(flash(0, x1, y, 50, "#c8ecff", 300), ring(0, x1, y, 10, 70, "#2a8cff", 420));
   },
-  // Aura Wheel: Morpeko rolls in inside a spinning wheel of yellow electric aura, sparks thrown off it.
-  "Aura Wheel": ({ x0, x1, y, dir, dist, P, O, ring, flash, rnd }) => {
-    const out = [P(-340, 340, O(x0, y, 24, 24, 1), O(x1, y, 28, 28, 1), "#ffd23f", { round: true, ring: true, ease: "ease-in" }),
-      P(-340, 340, O(x0, y, 12, 12, 0.5), O(x1, y, 14, 14, 0.7), "#fff27a", { round: true, ease: "ease-in" })];
+  // Aura Wheel: Morpeko rolls in inside a spinning wheel of aura, sparks thrown off it: yellow and
+  // Electric in Full Belly Mode, violet and Dark in Hangry Mode (`type`, as the games draw it).
+  "Aura Wheel": ({ type, x0, x1, y, dir, dist, P, O, ring, flash, rnd }) => {
+    const c = type === "dark" ? { wheel: "#9b5de5", core: "#d2b4ff", spark: "#b98cff", flash: "#e8dcff" } : { wheel: "#ffd23f", core: "#fff27a", spark: "#ffe14a", flash: "#fff6b0" };
+    const out = [P(-340, 340, O(x0, y, 24, 24, 1), O(x1, y, 28, 28, 1), c.wheel, { round: true, ring: true, ease: "ease-in" }),
+      P(-340, 340, O(x0, y, 12, 12, 0.5), O(x1, y, 14, 14, 0.7), c.core, { round: true, ease: "ease-in" })];
     for (let i = 0; i < 6; i++) {
       const x = x0 + dir * dist * (i + 1) / 7, at = -340 + (i + 1) * 48;
-      out.push(P(at, 240, O(x, y + 10, 3, 3, 1), O(x - dir * (8 + rnd() * 10), y - 6 - rnd() * 12, 2, 5, 0), i % 2 ? "#ffe14a" : "#ffffff"));
+      out.push(P(at, 240, O(x, y + 10, 3, 3, 1), O(x - dir * (8 + rnd() * 10), y - 6 - rnd() * 12, 2, 5, 0), i % 2 ? c.spark : "#ffffff"));
     }
-    return out.concat(flash(0, x1, y, 50, "#fff6b0", 280), ring(0, x1, y, 14, 76, "#ffd23f", 440), ring(70, x1, y, 10, 56, "#ffffff", 360));
+    return out.concat(flash(0, x1, y, 50, c.flash, 280), ring(0, x1, y, 14, 76, c.wheel, 440), ring(70, x1, y, 10, 56, "#ffffff", 360));
   },
   // Double Iron Bash: Melmetal's hex-nut fists hit twice, a steel clang and a grey ring each time.
   "Double Iron Bash": ({ x0, x1, y, dir, P, O, ring, flash }) => {
