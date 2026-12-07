@@ -2736,6 +2736,10 @@ test("a wild fight: Dream Eater on one awake fails; Explosion knocks out its own
 // Counter returns twice the physical hit it took; Recover at full health fails; Rain Dance makes the
 // battle's weather for 5 exchanges, this one counted (v.wx).
 test("a wild fight: Protect blocks its blow; Counter returns it; Recover at full fails; Sunny Day sets the weather", async () => {
+  // (Dice fixed: a wild one's random pick or a miss made it fail now and then.)
+  const realRandom = Math.random; let sd = 12345;
+  Math.random = () => ((sd = (Math.imul(sd ^ (sd >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  try {
   const pr = wildOnce(9, ["Protect"], 68);
   assert.equal(pr.fight?.ownMove?.name, "Protect");
   assert.equal(pr.fight.back?.text, "It protected itself!");
@@ -2760,6 +2764,7 @@ test("a wild fight: Protect blocks its blow; Counter returns it; Recover at full
   assert.ok(!rain.wx);
   const sun = wildOnce(143, ["Sunny Day"], 16);
   assert.deepEqual(sun.wx, { id: "sunny", left: 4 });
+  } finally { Math.random = realRandom; }
 });
 
 // Bad Dreams in a wild fight: a sleeping wild one loses an eighth as the exchange ends ("Bad Dreams!").
