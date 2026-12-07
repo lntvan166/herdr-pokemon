@@ -1,5 +1,6 @@
 // Which Pokémon exist here and what they're called (from the generated species.js).
 import { SPECIES, MEGA, REGIONAL, EVOLVES_FROM, EVOLVE_HOW, SEASONAL } from "./species.js";
+import { abilityOf, plateType, LEGEND_PLATE } from "./abilities.js";
 
 const NAME = new Map(SPECIES.map(([dex, name]) => [dex, name]));
 const SHINY = new Set(SPECIES.filter((s) => s[2]).map((s) => s[0]));
@@ -128,4 +129,22 @@ export const waysOf = (dex) => EVOLVE_HOW[dex] ?? ["jobs"];
 export function coatOf(dex, season) {
   const c = season > 0 && SEASONAL[dex]?.[season - 1];
   return c ? { form: c[0], shiny: c[1] === 1 } : null;
+}
+// Arceus's coat by its type (Multitype), as the games': its SpriteCollab folder (each with its
+// shiny); Normal, its own.
+export const ARCEUS_COATS = {
+  bug: "0001", dark: "0002", dragon: "0003", electric: "0004", fighting: "0005", fire: "0006", flying: "0007", ghost: "0008", grass: "0009",
+  ground: "0010", ice: "0011", poison: "0012", psychic: "0013", rock: "0014", steel: "0015", water: "0016", fairy: "0017",
+};
+// How it looks (sprites only; its name, Pokédex entry and pick stay as they are): Deerling and
+// Sawsbuck in `season`'s coat; Arceus (Multitype) in its Plate's type, or holding the Legend Plate,
+// in `typeNow` (the type its last Judgment made it, in a battle), Normal without.
+export function dressAs(pick, season, typeNow = null) {
+  if (pick.form) return pick;
+  if (pick.dex === 493) {
+    const f = abilityOf(pick) === "multitype" && ARCEUS_COATS[plateType(pick.held) ?? (pick.held === LEGEND_PLATE ? typeNow : null)];
+    return f ? { ...pick, form: f } : pick;
+  }
+  const c = coatOf(pick.dex, season);
+  return c ? { ...pick, form: c.form, shiny: pick.shiny && c.shiny } : pick;
 }

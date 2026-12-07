@@ -2852,3 +2852,35 @@ test("a wild fight: a wild Protean one, the slower, shows its new type only from
     assert.deepEqual(tagsAt(st, fx.backHit), ["GRA"], "its Flower Trick landing: Grass");
   } finally { Math.random = realRandom; }
 });
+
+// The Legend Plate's Arceus wears the type its Judgment made it (dex.js dressAs) from the moment its
+// type tag shows it (its own move setting off), not before; asked for ahead (want), its usual
+// sprite till that one's in (never a blank); out of a battle, Normal.
+test("a wild fight: the Legend Plate's Arceus wears its Judgment's type from its tag's moment, its usual sprite till that one's in", async () => {
+  const { judgedType } = await import("../mods/pokemon-herd/moves.js");
+  const { typesOf } = await import("../mods/pokemon-herd/trainer.js");
+  const { ARCEUS_COATS } = await import("../mods/pokemon-herd/dex.js");
+  const realRandom = Math.random; Math.random = () => 0.5;
+  try {
+    const st = typeFight({ dex: 493, abil: 0, held: "legend-plate", moves: ["Judgment"] }, { dex: 101, abil: 0, moves: ["Swift"] });
+    const fx = st.visitor.fight;
+    const form = ARCEUS_COATS[judgedType(typesOf(101))];
+    const worn = new RegExp(`^493f${form}`);
+    // Which sprite sets a frame reads (the Proxy hands every one over: all "in").
+    const read = new Set(), meta0 = st.sprites.x;
+    const asked = [];
+    st.want = (p, _cx, mega = false, typeNow = null) => { asked.push(typeNow); };
+    st.sprites = new Proxy({}, { get: (_, k) => { read.add(String(k)); return meta0; }, set: () => true });
+    const at = (t) => { read.clear(); const real = Date.now; Date.now = () => t; try { st.render(cx); } finally { Date.now = real; } return [...read]; };
+    assert.ok(!at(fx.backHit).some((k) => worn.test(k)), "under Electrode's blow: Normal still");
+    assert.ok(at(fx.hitAt).some((k) => worn.test(k)), "its Judgment landing: the new type's sprite");
+    // Not in yet: its usual one, no blank.
+    st.sprites = new Proxy({}, { get: (_, k) => (worn.test(String(k)) ? "loading" : meta0), set: () => true });
+    assert.equal(st.spriteFor({ dex: 493, abil: 0, held: "legend-plate" }, "idle", judgedType(typesOf(101))), meta0);
+    // Asked for ahead, as the exchange was reckoned (a fresh one, recorded).
+    st.visitor.abil.o.typeAs = null; st.visitor.fight = null; st.dropAt = { addr: "t1", dizzy: false };
+    Object.assign(st.mons.t1, { react: null, restUntil: 0, battleUntil: 0 });
+    st.tick(cx);
+    assert.ok(asked.includes(judgedType(typesOf(101))), `its Judgment's sprite asked for (${asked})`);
+  } finally { Math.random = realRandom; }
+});

@@ -11,7 +11,7 @@ import { statusChange, record, loadStats, summary, duration, statLine } from "./
 
 const stats = () => loadStats(shared(STATS_KEY));
 import { isNewer, shouldAutoUpdate } from "./update.js";
-import { evolutionsOf, fold, hasShiny, dexNo, megaForm, megaForms, setMegas, fullName, nameOf, searchEntries, REGIONS, regionOf, chainOf, formsOf, coatOf, hasForm } from "./dex.js";
+import { evolutionsOf, fold, hasShiny, dexNo, megaForm, megaForms, setMegas, fullName, nameOf, searchEntries, REGIONS, regionOf, chainOf, formsOf, dressAs, hasForm } from "./dex.js";
 import { EVOLVES_FROM } from "./species.js";
 import { MOD, LEGACY_KEY, VERSION, REPO, STATS_KEY, BAG_KEY, SETTINGS_KEY, FOLDERS_KEY, SINCE_KEY, FAVORITES_KEY } from "./id.js";
 const HP_KEY = `${MOD}-hp`; // yours hurt: { pane: { hp, at, rest? } } (trainer.js healthNow), shared so a Berry fed anywhere heals it
@@ -802,6 +802,13 @@ const typeTag = (x, top, ty) => div().absolute().left(x - 42).top(Math.max(0, to
   .bg(TYPE_COLOR[ty] ?? "#888888").text_size(7.5).font_bold().text_color(typeText(ty)).child(typeLabel(ty).slice(0, 3).toUpperCase());
 // The type it shows now: the one before this exchange till its move sets off (fx.typeWas), then its own.
 const typeShown = (side, was, now) => (was && now < was.at ? was.from : side?.typeAs ?? null);
+// The type it is at `now` in a spar or a friend's battle (m.sparType: duelOn, from each move that
+// changed it, the Legend Plate's Judgment, as it sets off), or null: its own, or the fight over.
+const sparTypeAt = (m, now) => {
+  const s = m.sparType;
+  if (!s || !(now < s.until)) return null;
+  return s.steps.filter((st) => now >= st.at).at(-1)?.type ?? null;
+};
 const healthBar = (x, top, hp, lost = null) => div().absolute().left(x - 18).top(Math.max(1, top)).w(36).h(5).rounded(2).bg("#00000066").overflow_hidden()
   .when(hp <= RED, (el) => el.loop("opacity", { from: 0.35, to: 1, period: 600 }))
   .when(!!lost, (el) => el.child(div().id(lost.id).absolute().left(0).top(0).h_full().w(Math.round(36 * (lost.first ? lost.prev : hp))).bg("#ffffff").opacity(0.85)
@@ -959,7 +966,7 @@ const entryTypes = (e) => typesOf(fighterKey(e.dex, e.form ? { form: e.form } : 
 const typeBadges = (e, h, size) => h_flex().gap(2).flex_none().children((e.megaNow != null ? typesOf(fighterKey(e.dex, { mega: e.megaNow })) : entryTypes(e)).map((ty) => div().h(h).px(h > 12 ? 5 : 3).rounded(h > 12 ? 4 : 3).flex().items_center()
   .bg(TYPE_COLOR[ty]).text_size(size).font_bold().text_color(typeText(ty)).child(typeLabel(ty))));
 // What a boxed one looks like for its animations: its own form, shine and gender, no Mega.
-const boxLook = (p) => ({ dex: p.dex, ...(p.form ? { form: p.form } : {}), shiny: !!p.shiny, ...(p.gender ? { gender: p.gender } : {}), mega: "off" });
+const boxLook = (p) => ({ dex: p.dex, ...(p.form ? { form: p.form } : {}), shiny: !!p.shiny, ...(p.gender ? { gender: p.gender } : {}), ...(p.held ? { held: p.held } : {}), mega: "off" }); // (what it holds: Arceus wears its Plate)
 // Its moves in a battle (react.js duel: one per turn; a raid strike's single one), and the one
 // showing at `now` (from its gathering, CHARGE_MS before it flies, till just after it lands).
 const shotsOf = (m) => m?.react?.shots ?? (m?.react?.shot ? [m.react.shot] : []);
@@ -978,11 +985,9 @@ const alphaTag = () => div().flex_none().h(12).px(3).rounded(3).flex().items_cen
 const alphaMark = (x, y) => div().absolute().left(x).top(Math.max(0, y)).h(14).px(3).rounded(4).flex().items_center()
   .bg(ALPHA_RED).text_size(10).font_bold().text_color("#ffffff").child("α");
 const noteEvolved = () => { const b = bag(); saveBag(mark(b, { evolutions: b.marks.evolutions + 1 })); };
-// Deerling and Sawsbuck wear this season's coat (sprites only; its name and pick stay as they are).
-const dressed = (pick) => {
-  const c = !pick.form && coatOf(pick.dex, seasonNow());
-  return c ? { ...pick, form: c.form, shiny: pick.shiny && c.shiny } : pick;
-};
+// Deerling and Sawsbuck wear this season's coat; Arceus its Plate's type, or the Legend Plate's
+// in a battle (`typeNow`: its last Judgment's) (sprites only; its name and pick stay as they are: dex.js dressAs).
+const dressed = (pick, typeNow = null) => dressAs(pick, seasonNow(), typeNow);
 const HEART = "#e5484d"; // a heart it has
 // "<1m", "12m", "3h", "2d": how long ago, as the sidebar's own Agents list says it.
 function ago(ms) {
@@ -1453,7 +1458,11 @@ export default class PokemonHerd extends View {
 
   // The sprite set to draw: its Mega while megaShown and once loaded, else its usual one.
   // (A Mega set is marked megaShown, so the tick can tell when it changes.)
-  spriteFor(pick, status) {
+  // `typeNow`: the type it is in a battle (the Legend Plate's Arceus: its Judgment's), worn once
+  // that sprite is in (asked for ahead, want); till then its usual one, never a blank.
+  spriteFor(pick, status, typeNow = null) {
+    const worn = typeNow && dressed(pick, typeNow);
+    if (worn && worn.form !== dressed(pick).form) { const s = this.sprites[spriteKey(worn)]; if (s?.walkR) return s; }
     pick = dressed(pick);
     if (megaShown(pick, status)) {
       const mega = this.sprites[spriteKey(pick, true)];
@@ -1476,8 +1485,8 @@ export default class PokemonHerd extends View {
 
   // Loads one Pokémon's sprites in the background; a failed one retries after a minute.
   // A shiny whose shiny sprite can't be had shows the normal one.
-  want(pick, cx, mega = false) {
-    pick = dressed(pick);
+  want(pick, cx, mega = false, typeNow = null) {
+    pick = dressed(pick, typeNow);
     const key = spriteKey(pick, mega);
     const form = mega ? megaForm(pick.dex, pick.megaKind)?.form : asFemale(pick) ? "female" : (pick.form ?? null); // its Mega (X or Y), its female sprite, or its regional form
     const cur = this.sprites[key];
@@ -1902,7 +1911,8 @@ export default class PokemonHerd extends View {
       const picks = {}, tags = {};
       for (const [who, team] of [["me", play.mine], ["them", play.theirs]]) {
         team.forEach((f, i) => {
-          const k = `lan:${who}:${i}`, p = (picks[k] = lanPick(f.look)), name = p.nick ?? fullName(p.dex, p.form);
+          const plate = plateType(f.side.held) || f.side.held === LEGEND_PLATE; // (its Plate: Arceus wears its type)
+          const k = `lan:${who}:${i}`, p = (picks[k] = { ...lanPick(f.look), ...(plate ? { held: f.side.held } : {}) }), name = p.nick ?? fullName(p.dex, p.form);
           tags[k] = who === "me" ? name : `${room.opp.name}: ${name}`;
         });
       }
@@ -3191,7 +3201,7 @@ export default class PokemonHerd extends View {
     const stripScale = scale; // (a trainer is drawn at the strip's scale, not its Pokémon's: an Alpha's made it bigger)
     if (v?.pick.alpha) scale *= ALPHA_SIZE; // an Alpha: bigger
     if (v) scale *= drawSize(v.pick.size); // its size (weather.js): an XXL bigger, an XXS smaller
-    const meta = v?.start && this.spriteFor(v.pick, "idle");
+    const meta = v?.start && this.spriteFor(v.pick, "idle", typeShown(v.abil?.w, v.fight?.typeWas?.wild, Date.now())); // (the Legend Plate's Arceus: its Judgment's type, as its tag)
     if (!meta?.walkR) return;
     const t = theme();
     const s = meta[v.dir === "r" ? "walkR" : "walkL"];
@@ -4240,13 +4250,20 @@ export default class PokemonHerd extends View {
     const duelOn = (m1, m2, p1, p2, k1, k2, result, st1 = "working", st2 = "working", hp0 = { a: 1, b: 1 }, t = now) => {
       const { spots, at, wait } = squareUp(m1, m2, p1, p2, st1, st2, t);
       const side = (p, st) => { const meta = this.spriteFor(p, st); return { has: hasOf(meta), msOf: msFor(meta), icon: TYPE_ICON[typeOf(p?.dex)] ?? "⭐" }; };
-      for (const tn of result.turns) if (tn.move) { tn.move.blue = (tn.by === "a" ? k1 : k2) === "6mX"; if (tn.abil) { const pro = tn.abil.find((x) => PRO_KEY.test(x)); if (pro) tn.move.pro = sayName(pro); tn.move.abil = tn.abil.filter((x) => !PRO_KEY.test(x)).map(sayName).filter(Boolean); } } // (Protean: with its move's name, over it, not with its blow over the other) // Mega Charizard X's blue fire (a turn it lost has no move); the abilities on its hit
+      for (const tn of result.turns) if (tn.move) { tn.move.blue = (tn.by === "a" ? k1 : k2) === "6mX"; if (tn.typeTo) tn.move.typeTo = tn.typeTo; if (tn.abil) { const pro = tn.abil.find((x) => PRO_KEY.test(x)); if (pro) tn.move.pro = sayName(pro); tn.move.abil = tn.abil.filter((x) => !PRO_KEY.test(x)).map(sayName).filter(Boolean); } } // (Protean: with its move's name, over it, not with its blow over the other) // Mega Charizard X's blue fire (a turn it lost has no move); the abilities on its hit
       // Their abilities as they meet (Intimidate…): over each one's head first, on their own,
       // the battle held back that long (as with a wild one).
       const fellOn = (k) => (result.entryStages?.[k]?.length ? [stageWords(result.entryStages[k])] : []); // (Intimidate's "Atk↓" over the one it fell on)
       const entryNames = { a: [...result.entry.a.map(sayName).filter(Boolean), ...fellOn("a")], b: [...result.entry.b.map(sayName).filter(Boolean), ...fellOn("b")] };
       const entryMs = entryNames.a.length || entryNames.b.length ? ENTRY_MS : 0;
       duel(m1, m2, side(p1, st1), side(p2, st2), t + wait + entryMs, result, at);
+      // The Legend Plate's Arceus: the type each Judgment makes it, from that move's setting off
+      // (its sprite in that type, asked for now; its usual one till it's in).
+      for (const [m, p] of [[m1, p1], [m2, p2]]) {
+        const steps = shotsOf(m).filter((sh) => sh.move?.typeTo).map((sh) => ({ at: sh.at - CHARGE_MS, type: sh.move.typeTo }));
+        m.sparType = steps.length ? { until: m.react.until, steps } : null;
+        if (p) for (const ty of new Set(steps.map((st) => st.type))) this.want(p, cx, false, ty);
+      }
       for (const m of [m1, m2]) m.awakeUntil = Math.max(m.awakeUntil ?? 0, (m.react?.until ?? t) + 5000); // awake through the spar (as with a wild one)
       for (const [m, mine, theirs] of [[m1, p1, p2], [m2, p2, p1]]) {
         const steps = m.react.seq.filter((st) => st.blow && st.move);
@@ -5034,6 +5051,9 @@ export default class PokemonHerd extends View {
         if ((so.typeAs ?? null) !== type0.own) typeWas.own = { from: type0.own, at: proSaid.own ? proAt(ownLaunch) : ownLaunch - CHARGE_MS };
         if ((sw.typeAs ?? null) !== type0.wild) typeWas.wild = { from: type0.wild, at: proSaid.wild ? proAt(backLaunch) : backLaunch - CHARGE_MS };
         if (typeWas.own || typeWas.wild) v.fight.typeWas = typeWas;
+        // (The Legend Plate's Arceus wears that type from then too: its sprite asked for now, the usual one till it's in.)
+        if (typeWas.own && so.typeAs) this.want(pk, cx, false, so.typeAs);
+        if (typeWas.wild && sw.typeAs) this.want(v.pick, cx, false, sw.typeAs);
         if (costSaid.wild.length) v.fight.wildCost = { text: costSaid.wild.join(" · "), at: wildCostAt, until: wildCostAt + SETUP_NOTE_MS };
         // The other abilities, in the words of the hit they touched ("Super effective! · Levitate").
         const named = { hit: [...said(words.hit), ...stageSaid.hit], back: [...said(words.back), ...stageSaid.back] };
@@ -5985,7 +6005,9 @@ export default class PokemonHerd extends View {
       // form from the start, under the beams).
       // (And before its Mega Evolution has even begun: dropped on a wild one, it hopped off in its
       // Mega form for a tick before the effect started.)
-      const want = this.spriteFor(pick, this.megaStatus(a));
+      // (The Legend Plate's Arceus: the type its Judgment made it, as its type tag, in a spar or a friend's battle, or against a wild one.)
+      const typeNow = sparTypeAt(m, now) ?? (this.visitor?.abil?.own === a.address ? typeShown(this.visitor.abil.o, this.visitor.fight?.own === a.address ? this.visitor.fight.typeWas?.own : null, now) : null);
+      const want = this.spriteFor(pick, this.megaStatus(a), typeNow);
       const base = this.sprites[spriteKey(dressed(pick))];
       const preMega = (m.megaFx?.on && now - m.megaFx.at < megaTiming(m.megaFx.full).burst) || (want?.megaShown && m.mega === false);
       // Evolving: its old form till the burst (it showed the new one from the start).

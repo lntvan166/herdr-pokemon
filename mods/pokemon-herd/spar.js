@@ -268,6 +268,8 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       const after = afterHit(ab[by], ab[to], move, { ...r, fainted: hp[to] <= 0 }, r.type, rnd);
       said.push(...tag(by, after.att), ...tag(to, after.def));
       const turn = { by, move: { ...move, eff: d.eff }, dmg, hp: hp[to], ...pre };
+      const typed = r.said.att.find((k) => k.startsWith("multitype:"));
+      if (typed) turn.typeTo = typed.slice(10); // (the Legend Plate's Judgment: the type Arceus became, each time, for its sprite)
       if (after.stages?.att.length) turn.self = after.stages.att.map(([s, n]) => `${s}:${n}`).join(","); // (Close Combat: its own Def, SpD down)
       const named = once(said);
       if (named.length) turn.abil = named;

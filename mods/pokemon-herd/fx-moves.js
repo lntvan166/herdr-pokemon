@@ -408,21 +408,28 @@ export const SPECIAL = {
 // A Pokémon's own move, drawn in place of its type's signature scene (fx.js signatureParts, `at`
 // from when it lands; c: x0 → x1 at y, g the ground, sky above, st its type's colours).
 export const SIGNATURE = {
-  // Judgment: Arceus gathers light (a golden ring), orbs rise off it, then pillars of light in the
-  // judged type's colours come down on the other, one after another, and burst on the ground.
-  "Judgment": ({ x0, x1, y, g, sky, P, O, ring, flash, st, rnd }) => {
-    const out = [ring(-520, x0, y - 6, 54, 12, "#ffd75e", 320, 0.9), flash(-480, x0, y - 6, 40, "#fff2c0", 300)];
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      out.push(P(-460 + i * 20, 260, O(x0 + Math.cos(a) * 10, y - 6 + Math.sin(a) * 6, 6, 6, 1), O(x0 + Math.cos(a) * 18, sky - 10, 4, 4, 0.2), i % 2 ? "#ffd75e" : st.hot, { round: true, ease: "ease-in" }));
+  // Judgment, as the games': Arceus glows (its type's colour, a gold ring) and fires a volley of
+  // orbs of light (the judged type's colours, `st`) up off the top; a beat; then they rain down
+  // all over the field round the other, scattered and staggered (some on it), each bursting on
+  // the ground; a last flash on it. (Seeded: the same Judgment looks the same on every frame.)
+  "Judgment": ({ x0, x1, y, g, P, O, ring, flash, st, rnd }) => {
+    const GOLD = "#ffd75e", TOP = -12, UP = 14, DOWN = 14;
+    const out = [P(-620, 380, O(x0, y - 6, 28, 28, 0.75), O(x0, y - 6, 50, 50, 0), st.glow, { round: true }),
+      ring(-600, x0, y - 6, 54, 12, GOLD, 320, 0.9), flash(-580, x0, y - 6, 42, st.hot, 300)];
+    // The volley: up off the top, one after another.
+    for (let i = 0; i < UP; i++) {
+      const sx = x0 + (rnd() - 0.5) * 16, ex = x0 + (rnd() - 0.5) * 48;
+      out.push(P(-560 + i * 12, 180, O(sx, y - 8, 6, 6, 1), O(ex, TOP, 4, 7, 0.6), [st.hot, st.core, GOLD][i % 3], { round: true, ease: "ease-in" }));
     }
-    for (let i = 0; i < 7; i++) {
-      const xx = x1 + (i - 3) * 9 + (rnd() - 0.5) * 6, at = -200 + i * 45, top = sky - 20;
-      out.push(P(at, 160, O(xx, top, 4, 4, 1), O(xx, (top + g) / 2, 6, g - top, 1), i % 2 ? st.core : st.mid, { ease: "ease-in" }),
-        P(at + 160, 260, O(xx, (top + g) / 2, 6, g - top, 0.9), O(xx, (top + g) / 2, 2, g - top, 0), "#ffffff"),
-        P(at + 150, 300, O(xx, g - 2, 6, 3, 1), O(xx, g - 2, 22, 4, 0), st.glow, { round: true }));
+    // The rain, after a beat: each from the sky to the ground round the other (every fourth on
+    // it), bursting there (a ring and a flash).
+    for (let i = 0; i < DOWN; i++) {
+      const xx = x1 + (i % 4 === 0 ? (rnd() - 0.5) * 12 : (rnd() < 0.5 ? -1 : 1) * (12 + rnd() * 40));
+      const at = -200 + i * 16 + Math.round(rnd() * 8), land = at + 140;
+      out.push(P(at, 140, O(xx, TOP, 4, 9, 1), O(xx, g - 3, 5, 6, 1), i % 2 ? st.core : st.mid, { round: true, ease: "ease-in" }),
+        flash(land, xx, g - 3, 16, st.hot, 220), ring(land, xx, g - 2, 4, 18 + rnd() * 8, i % 3 ? st.mid : GOLD, 260, 0.8));
     }
-    out.push(flash(0, x1, y, 54, st.hot, 320), ring(0, x1, y, 12, 70, "#ffd75e", 420), ring(80, x1, g - 2, 10, 80, st.core, 460));
+    out.push(flash(0, x1, y, 56, st.hot, 340), ring(0, x1, y, 12, 72, st.core, 440), ring(90, x1, g - 2, 10, 84, GOLD, 460));
     return out;
   },
   // Psystrike: Mewtwo's psychic waves press in on it from both sides, ring after ring, then burst.
