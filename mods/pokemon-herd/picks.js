@@ -119,7 +119,7 @@ export const CARE_HELD = ["lucky-egg", "soothe-bell", "amulet-coin", "leftovers"
 export const BATTLE_HELD = Object.keys(BATTLE_ITEMS);
 // The Plates (abilities.js PLATES): its type's moves ×1.2; Arceus holding one is that type.
 export const PLATE_HELD = Object.keys(PLATES);
-export const HELD_IDS = [...CARE_HELD, ...BATTLE_HELD, ...PLATE_HELD];
+export const HELD_IDS = [...CARE_HELD, ...BATTLE_HELD, ...PLATE_HELD, "legend-plate"]; // (the Legend Plate: abilities.js LEGEND_PLATE)
 
 // Jobs its agent finishes before a Pokémon evolves (by levelling up); hearts for friendship.
 // Jobs to evolve by levelling up, as the games' levels: a first evolution after 15 (Charmander at

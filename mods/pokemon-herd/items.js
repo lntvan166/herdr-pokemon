@@ -44,6 +44,8 @@ export const ITEMS = {
   ...Object.fromEntries(BATTLE_HELD.map((id) => [id, { name: BATTLE_ITEMS[id], icon: BATTLE_ICON[id], art: `items/${id}`, kind: "held", battle: true }])),
   // The Plates (abilities.js PLATES): only from the Shop, as the games' are rare finds.
   ...Object.fromEntries(PLATE_HELD.map((id) => [id, { name: PLATE_NAMES[id], icon: "🪨", art: `items/${id}`, kind: "held", battle: true }])),
+  // The Legend Plate (abilities.js LEGEND_PLATE): Arceus's Judgment the type that does most. Shop only.
+  "legend-plate": { name: "Legend Plate", icon: "🪨", art: "items/legend-plate", kind: "held", battle: true },
   honey: { name: "Honey", icon: "🍯", art: "items/honey", kind: "use" },
   "azure-flute": { name: "Azure Flute", icon: "🪈", art: "items/azure-flute", kind: "use" },
   // From the Shop: for the whole herd, BOOST_MS each (the Festival Ticket at once).
@@ -78,6 +80,7 @@ export const PRICE = {
   ...Object.fromEntries(BATTLE_HELD.map((id) => [id, ["life-orb", "choice-band", "choice-specs", "choice-scarf", "focus-sash", "assault-vest", "weakness-policy"].includes(id) ? 4000 : 2500])),
   // A Plate: ₽1,000, a lesser thing than the Battle Points items above (×1.2 on one type only).
   ...Object.fromEntries(PLATE_HELD.map((id) => [id, 1000])),
+  "legend-plate": 25000, // (all 17 Plates' worth in one, for Arceus alone: as dear as a Master Ball)
   "x-speed": 150, "poke-flute": 100, "x-attack": 200, "soda-pop": 100, "festival-ticket": 250,
 };
 export const MAX_MONEY = 999999;
@@ -178,6 +181,7 @@ export function itemAbout(id) {
   if (id === "soothe-bell") return "For a Pokémon to hold: every heart it gains is two.";
   if (id === "amulet-coin") return "For a Pokémon to hold: it finds items twice as often.";
   if (id === "exp-share") return "For a Pokémon to hold: each job its agent finishes also counts for the Pokémon on screen furthest from evolving.";
+  if (id === "legend-plate") return "Arceus holding it: each Judgment takes the type that does most to the target, and Arceus becomes that type.";
   if (PLATE_HELD.includes(id)) return "Held: its type's moves ×1.2. Arceus holding it: that type, and Judgment that type.";
   if (BATTLE_ABOUT[id]) return `For a Pokémon to hold in battle: ${BATTLE_ABOUT[id][0].toLowerCase()}${BATTLE_ABOUT[id].slice(1)}`;
   if (id === "leftovers") return "For a Pokémon to hold: it never goes hungry, however long its agent waits on you; in battle, a sixteenth of its health back each exchange.";

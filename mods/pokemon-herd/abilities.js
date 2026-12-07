@@ -119,6 +119,11 @@ export const PLATE_NAMES = Object.fromEntries(Object.keys(PLATES).map((id) => [i
 export const plateType = (item) => PLATES[item] ?? null;
 // Judgment's type: its user's Plate's; none, Normal (as the games').
 export const judgmentType = (item) => PLATES[item] ?? "normal";
+// The Legend Plate (Pokémon Legends: Arceus): Arceus holding it, each Judgment the type that does
+// most to the target (moves.js judgedType), and Arceus becomes that type (`typeAs`) from that move
+// on; Normal till then. On any other: nothing.
+export const LEGEND_PLATE = "legend-plate";
+export const legendJudge = (side) => side?.ab === "multitype" && side.item === LEGEND_PLATE;
 
 // Items held in battle, as the games' (their names; what each does, below and items.js itemAbout).
 // One used up (Focus Sash, Weakness Policy, Air Balloon) is gone for the rest of the battle only, as
@@ -241,6 +246,8 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   if (crit && att.ab === "sniper") { mul *= 1.5; said.att.push("sniper"); }
   // Protean, Libero: its type changes as it moves, before the move lands or misses (once a time in).
   if ((att.ab === "protean" || att.ab === "libero") && !att.typeAs) { att.typeAs = type; said.att.push(`${att.ab}:${type}`); }
+  // The Legend Plate: Arceus becomes its Judgment's type, each Judgment (hit or miss).
+  if (move.name === "Judgment" && legendJudge(att) && att.typeAs !== type) { att.typeAs = type; said.att.push(`multitype:${type}`); }
   if (miss) return { mul: 0, type, miss, crit, heal: 0, said };
   // A one-hit KO (Fissure, Sheer Cold): Sturdy makes nothing of it, as the games'.
   if (OHKO.has(move.name) && def.ab === "sturdy") { said.def.push("sturdy"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
@@ -598,7 +605,7 @@ export function powerNow(move, c = {}) {
 // one asleep ("woke"), Smelling Salts cures one paralysed ("cured"): `target` its side ({ item }),
 // `st` its status holder ({ status, sleep }). What happened, or null.
 export function afterLanded(move, target, st) {
-  if (move.name === "Knock Off" && heldItem(target) && !(target.ab === "multitype" && PLATES[target.item])) { target.item = ""; return "knock"; } // (Arceus' Plate stays)
+  if (move.name === "Knock Off" && heldItem(target) && !(target.ab === "multitype" && (PLATES[target.item] || target.item === LEGEND_PLATE))) { target.item = ""; return "knock"; } // (Arceus' Plate stays)
   if (move.name === "Wake-Up Slap" && st.status === "slp") { st.status = null; st.sleep = 0; return "woke"; }
   if (move.name === "Smelling Salts" && st.status === "par") { st.status = null; return "cured"; }
   return null;

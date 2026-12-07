@@ -12,7 +12,7 @@ import { effectOn, effectOnTypes, typesOf, gameDamage, isPhysicalKey, statsFull,
 import { sizeMiss } from "./weather.js";
 import { MOVE_FLAGS } from "./ability-data.js";
 import { SETUP, SETUP_NAMES, SETUP_LEARNS, STATUS_MOVES, STATUS_NAMES, STATUS_LEARNS, RECHARGE } from "./move-stages.js";
-import { canStatus, charges, SPARES, SELF_KO, HALF_COST, COUNTER, UTILITY, healShare, fastInWeather, judgmentType } from "./abilities.js";
+import { canStatus, charges, SPARES, SELF_KO, HALF_COST, COUNTER, UTILITY, healShare, fastInWeather, judgmentType, LEGEND_PLATE } from "./abilities.js";
 import { SIG_MOVES, SIG_DRAIN } from "./sig-moves.js";
 
 export const MOVES = {
@@ -310,6 +310,11 @@ function utilityScore(m, how, set, rnd, canKO) {
 }
 // A best damage roll against the average (trainer.js gameDamage: 0.85–1.0, 0.925 on average).
 const BEST_ROLL = 1 / 0.925;
+// Judgment's type for the Legend Plate: the one that does most to `types` (the target's now),
+// the first of TYPE_ORDER on a tie.
+const TYPE_ORDER = Object.keys(MOVES);
+export const judgedType = (types) => TYPE_ORDER.reduce((best, t) => (effectOnTypes(t, types) > effectOnTypes(best, types) ? t : best), "normal");
+
 export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   // A Choice item: only the move it chose first (`how.lock`) while it stays in. `how.force`: the one
   // it must use (a rampage's, a two-turn move's hit: abilities.js forcedMove), as it is, not risen.
@@ -321,7 +326,8 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   // `how.selfTypes`: its types now, if not its own (Arceus' Plate, Protean's); `how.held`: what it
   // holds (Judgment: its Plate's type).
   const own = how.selfTypes ?? typesOf(attacker);
-  const judged = judgmentType(how.held);
+  // (The Legend Plate: the type that does most to it as it is now.)
+  const judged = how.held === LEGEND_PLATE ? judgedType(how.targetTypes ?? typesOf(target)) : judgmentType(how.held);
   const stabOf = (t) => (own.includes(t) ? STAB : 1);
   // What each would do (its own move as its rule makes it: Judgment's type, Arrows on a flier).
   const typeOf = (m) => (EXCLUSIVE[m.name]?.judgment ? judged : (m.name === "Weather Ball" && WEATHER_BALL[how.weather]) || m.type);

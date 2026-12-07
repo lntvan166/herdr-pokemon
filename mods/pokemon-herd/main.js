@@ -79,7 +79,7 @@ import { SIG_SELF, SIG_RECOIL } from "./sig-moves.js";
 import { FORM_ITEM_IDS, REGION_MAPS, KEPT_ITEMS } from "./form-items.js";
 const SELF_STAGES = { ...GEN_SELF, ...SIG_SELF }, RECOIL = { ...GEN_RECOIL, ...SIG_RECOIL };
 import { MOVE_FLAGS } from "./ability-data.js";
-import { plateType, PLATE_NAMES, moveFails, FAIL_SAY, typesNow, LOSES_TYPE, REACH, COUNTER, counterShare, UTILITY, useUtility, blockedBy, WEATHER_TURNS, weightOf, healShare } from "./abilities.js";
+import { plateType, PLATE_NAMES, LEGEND_PLATE, moveFails, FAIL_SAY, typesNow, LOSES_TYPE, REACH, COUNTER, counterShare, UTILITY, useUtility, blockedBy, WEATHER_TURNS, weightOf, healShare } from "./abilities.js";
 import { badDreams, locks, contactStatus, rampageAfter, forcedMove, lostTurn, RAMPAGE, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY, confuseTurns, confusedTurn, CONFUSE_POWER, sleepTurns, abilityOf, abilityName, abilityText, rollAbil, isHidden, works, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageBy, stageWords, selfHurt, sayName, quickClaw, leftovers, lockOf, slotsOf, megaAbility, megaEvolve, suckerFails, knownImmune, CRASH, IGNORE_STAGES, CHOICE, canStatus, statusSkip, statusEnd, orbStatus, STATUS_SAY, SKIP_SAY, STATUS_NAMES_SHORT } from "./abilities.js";
 import { RAID_REST, RAID_WORK, MAX_EGGS, EGG_MS, eggsOn, outbreakOfDay, outbreakAt, outbreakPick, outbreakPace, newRaid, loadRaid, raidPhase, laysEgg, raidHit, cooldownLeft, raidReward, bossPick, BOSS_SIZE, COUNTER_MS, BOSS_PUSH } from "./events.js";
 import { restSpot, roomAt, campSeats } from "./rest.js";
@@ -1209,7 +1209,7 @@ function moveFacts(m, key) {
   const cond = CONDITION_SAY[m.name];
   if (cond) out.push(cond);
   if (m.name === "Plasma Fists") out.push("Once it lands: Normal moves after it this turn are Electric");
-  if (EXCLUSIVE[m.name]?.judgment) out.push("Its type: its Plate's (none: Normal)");
+  if (EXCLUSIVE[m.name]?.judgment) out.push("Its type: its Plate's (none: Normal); the Legend Plate: whichever does most to the target, and Arceus becomes it");
   if (EXCLUSIVE[m.name]?.flying) out.push("Hits Flying types too (no Ground immunity), for neutral damage");
   if (RECHARGE.includes(m.name)) out.push("Must rest its next turn (not when risen 1 in 8)");
   if (RAMPAGE.has(m.name)) out.push("Locks it in 2 to 3 turns, then confuses it (not Own Tempo)");
@@ -2792,8 +2792,9 @@ export default class PokemonHerd extends View {
     if (sm) sm.awakeUntil = Math.max(sm.awakeUntil ?? 0, at + 20000); // awake for the strike and a while after
     const key = this.keyFor(pick);
     const live = savedPicks()[a.pane] ?? pick;
-    const types = heldTypes(live, key, a.pane); // (Arceus' Plate: its type, its Judgment's)
+    let types = heldTypes(live, key, a.pane); // (Arceus' Plate: its type, its Judgment's)
     const move = this.boosted(pickMove(key, r.boss.dex, Math.random, { moves: chosenFor(live, key), weather: this.boostNow().id, held: live.held, selfTypes: types }));
+    if (live.held === LEGEND_PLATE && move.name === "Judgment" && abilityOf(live, a.pane) === "multitype") types = [move.type]; // (the Legend Plate: Arceus becomes its Judgment's type)
     const { raid } = raidHit(r, key, a.pane, move.type, at, Math.random, { types, alpha: !!live.alpha, shadow: !!live.shadow, hearts: live.hearts ?? 0, working: a.status === "working", drop: true, move, effort: effortOf(live), nature: live.nature, weather: this.boostNow().id, agents: herdAgents().filter((x) => x.pane).length });
     setShared(RAID_KEY, raid);
     if (raid.beaten) this.raidWon(raid);
@@ -3674,7 +3675,7 @@ export default class PokemonHerd extends View {
       .child(h_flex().gap(6).items_center().flex_wrap()
         .child(div().text_size(12).font_semibold().text_color(t.foreground).child(sparkled(`${p.shiny ? "✨ " : ""}${slot ? nameFor(p) : fullName(p.dex, p.form)}`)))
         .children((slot ? heldTypes(p, k, slot) : typesOf(k)).map((ty) => div().flex_none().h(15).px(5).rounded(4).flex().items_center().bg(TYPE_COLOR[ty]).text_size(9.5).font_bold().text_color(typeText(ty)).child(typeLabel(ty))))
-        .when(!!slot && !!plateType(p.held) && abilityOf(p, slot) === "multitype", (el) => el.child(div().text_size(10.5).text_color(t.dim).child(`(${PLATE_NAMES[p.held]})`)))
+        .when(!!slot && (!!plateType(p.held) || p.held === LEGEND_PLATE) && abilityOf(p, slot) === "multitype", (el) => el.child(div().text_size(10.5).text_color(t.dim).child(`(${PLATE_NAMES[p.held] ?? "Legend Plate"})`)))
         .child(div().text_size(10.5).text_color(t.dim).child(`${phys ? "Physical" : "Special"} side: Atk ${st[1]} · Sp. Atk ${st[3]}`)))
       .child(div().text_size(11).text_color(t.muted).child(slot ? abilLine(p, slot) : `Abilities: ${speciesAbils(p.dex, p.form ?? null)}`))
       .child(statsBlock(k, slot ? p : null, t, 170))
