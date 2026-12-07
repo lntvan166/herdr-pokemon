@@ -175,3 +175,21 @@ test("damage against the type it became (Protean's)", async () => {
   assert.equal(damage(25, 908, fixed, { type: "ground", ctx: { tt: ["flying"] } }).eff, 0, "a Meowscarada become Flying: Ground does nothing");
   assert.equal(damage(25, 908, fixed, { type: "ground" }).eff, 0.5, "as itself, Grass/Dark: resisted");
 });
+
+// A raid during a climb, over: the team healed in full once (as the games' Battle Tower between
+// battles); not while it's on, not for one over before the climb, not twice for the same raid.
+test("Battle Tower: healed in full after a raid in the climb, once", async () => {
+  const { raidHealDue, loadTower } = await import("../mods/pokemon-herd/trainers.js");
+  const run = { at: 1000, out: [] };
+  const raid = { id: "r1", hatch: 5000, until: 9000 };
+  assert.equal(raidHealDue(run, raid, "egg"), false);
+  assert.equal(raidHealDue(run, raid, "battle"), false);
+  assert.equal(raidHealDue(run, raid, "gone"), true);
+  assert.equal(raidHealDue(run, raid, null), true);
+  assert.equal(raidHealDue(run, { ...raid, beaten: 7000 }, "beaten"), true);
+  assert.equal(raidHealDue({ ...run, raidHealed: "r1" }, raid, null), false, "once a raid");
+  assert.equal(raidHealDue({ ...run, at: 9500 }, raid, null), false, "over before the climb");
+  assert.equal(raidHealDue(null, raid, null), false);
+  assert.equal(raidHealDue(run, null, null), false);
+  assert.equal(loadTower({ run: { at: 1, raidHealed: "r1" } }).run.raidHealed, "r1");
+});

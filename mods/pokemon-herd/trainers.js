@@ -243,6 +243,14 @@ export function towerWin(n, paid, day) {
 }
 // The climb now: `run` (null: not climbing) { at, wins, faints, out: [panes], nextAt }, and the
 // best run yet. Kept in shared state (pokemon-herd-tower).
+// A raid during a climb (the climb waits for it): over, its boss fought while the climb was on, the
+// team is healed in full, as the games' Battle Tower between battles, once a raid (`run.raidHealed`).
+// `phase`: the raid's now (events.js raidPhase); none on (egg or battle) and one fought since `run.at`.
+export function raidHealDue(run, raid, phase) {
+  if (!run || !raid?.id || run.raidHealed === raid.id || ["egg", "battle"].includes(phase)) return false;
+  const end = Number.isFinite(raid.beaten) ? raid.beaten : raid.until;
+  return Number.isFinite(end) && end > run.at && Number.isFinite(raid.hatch) && raid.hatch < end;
+}
 export function loadTower(raw) {
   const best = Number.isInteger(raw?.best) && raw.best > 0 ? raw.best : 0;
   const r = raw?.run;
@@ -252,6 +260,7 @@ export function loadTower(raw) {
     heals: Number.isInteger(r.heals) && r.heals > 0 ? r.heals : 0,
     benchHeals: Number.isInteger(r.benchHeals) && r.benchHeals > 0 ? r.benchHeals : 0,
     ...(Number.isInteger(r.lives) && r.lives > 0 ? { lives: Math.min(TOWER_LIVES, r.lives) } : {}),
+    ...(typeof r.raidHealed === "string" ? { raidHealed: r.raidHealed } : {}),
   } : null;
   const paid = typeof raw?.paid?.day === "string" && Number.isInteger(raw.paid.floor) ? { day: raw.paid.day, floor: raw.paid.floor } : null;
   return { v: 1, best, run, ...(paid ? { paid } : {}) };

@@ -36,7 +36,7 @@ import { updateNow, updateProgress, sidebarState, patchSidebar, WHY_MAX } from "
 import { PHASE_TEXT } from "./update.js";
 import { actFor, HALT, ICON, wants, NEAR, GRUMPY_HIT, TEASE_PURSE, FLEE_SPEED, DASH_SPEED } from "./wildacts.js";
 import { rivalTrainer, rivalPay, loadRival, rivalNext, rivalStarter, rivalGreet, RIVAL_BEATEN, RIVAL_WON, RIVAL_LIVES, RIVAL_RETRY_MS, RIVAL_POTIONS, RIVAL_POTION_AT, RIVAL_POTION } from "./trainers.js";
-import { newTrainer, trainerPay, TRAINER_ODDS, WAIT_MS, TEAM_EFFORT, towerTrainer, towerWin, loadTower, TOWER_LIVES, TOWER_NEXT_MS, TOWER_HEALS, TOWER_BENCH_HEALS, TOWER_HEAL_IDS, TOWER_SWITCH, TRAINER_HEALS } from "./trainers.js";
+import { newTrainer, trainerPay, TRAINER_ODDS, WAIT_MS, TEAM_EFFORT, towerTrainer, towerWin, loadTower, raidHealDue, TOWER_LIVES, TOWER_NEXT_MS, TOWER_HEALS, TOWER_BENCH_HEALS, TOWER_HEAL_IDS, TOWER_SWITCH, TRAINER_HEALS } from "./trainers.js";
 // A trainer's Pokémon as the strip draws it: a Mega one shown Mega (its kind), a legendary as itself.
 // What a trainer says, beaten (its class's words; one of them by its name, the same each time).
 const BEATEN_SAYS = {
@@ -2072,6 +2072,19 @@ export default class PokemonHerd extends View {
     // after a win); no other visitor meanwhile (Honey waits).
     const tower = towerNow().run;
     if (v?.trainer?.tower && !tower && !v.trainer.leaving) this.trainerLeave(v, now); // given up (the menu): it goes
+    // A raid in the climb, over (its boss fought meanwhile): the team healed in full, as the games'
+    // Battle Tower between battles (not mid-battle: once the trainer on now is done). Those out of
+    // the climb stay out.
+    if (tower && this.leader && !v?.trainer) {
+      const r = loadRaid(shared(RAID_KEY));
+      if (raidHealDue(tower, r, raidPhase(r, now))) {
+        // (Full health kept for each, newer than its hurt or faint: every strip's care() picks it up, 💚 / 💊.)
+        const all = shared(HP_KEY) ?? {};
+        setShared(HP_KEY, Object.fromEntries(Object.entries(all).map(([pane, rec]) => [pane, tower.out.includes(pane) ? rec : { hp: 1, at: now }])));
+        const t = towerNow();
+        saveTower({ ...t, run: { ...t.run, raidHealed: r.id } });
+      }
+    }
     // None of yours left to send (the rest closed, or out): the climb is over. More opened: more
     // lives, three at most.
     if (tower && this.leader) {
