@@ -5,7 +5,7 @@
 // evolvedAt: when it last evolved (each view flashes it);
 // held: the item it holds (Lucky Egg, Soothe Bell, Amulet Coin…); nick: the name you gave it.
 // locked: never released (the Box's Lock).
-import { slotsOf, abilSlot, BATTLE_ITEMS } from "./abilities.js";
+import { slotsOf, abilSlot, BATTLE_ITEMS, PLATES } from "./abilities.js";
 import { WALKABLE, isWalkable, hasShiny, hasForm, formsOf, evolutionsOf, waysOf, fullName } from "./dex.js";
 import { EVOLVES_FROM } from "./species.js";
 import { formWith, mapEvolution, REGION_MAPS } from "./form-items.js";
@@ -117,7 +117,9 @@ export function randomEntry(entries, current, taken, rnd = Math.random) {
 // BATTLE_ITEMS: Life Orb, Choice Band…). One at a time.
 export const CARE_HELD = ["lucky-egg", "soothe-bell", "amulet-coin", "leftovers", "exp-share"];
 export const BATTLE_HELD = Object.keys(BATTLE_ITEMS);
-export const HELD_IDS = [...CARE_HELD, ...BATTLE_HELD];
+// The Plates (abilities.js PLATES): its type's moves ×1.2; Arceus holding one is that type.
+export const PLATE_HELD = Object.keys(PLATES);
+export const HELD_IDS = [...CARE_HELD, ...BATTLE_HELD, ...PLATE_HELD];
 
 // Jobs its agent finishes before a Pokémon evolves (by levelling up); hearts for friendship.
 // Jobs to evolve by levelling up, as the games' levels: a first evolution after 15 (Charmander at

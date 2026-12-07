@@ -12,7 +12,7 @@ import { effectOn, effectOnTypes, typesOf, gameDamage, isPhysicalKey, statsFull,
 import { sizeMiss } from "./weather.js";
 import { MOVE_FLAGS } from "./ability-data.js";
 import { SETUP, SETUP_NAMES, SETUP_LEARNS, STATUS_MOVES, STATUS_NAMES, STATUS_LEARNS, RECHARGE } from "./move-stages.js";
-import { canStatus, charges, SPARES, SELF_KO, HALF_COST, COUNTER, UTILITY, healShare, fastInWeather } from "./abilities.js";
+import { canStatus, charges, SPARES, SELF_KO, HALF_COST, COUNTER, UTILITY, healShare, fastInWeather, judgmentType } from "./abilities.js";
 import { SIG_MOVES, SIG_DRAIN } from "./sig-moves.js";
 
 export const MOVES = {
@@ -62,8 +62,8 @@ export const MORE_OWN = {
 export const MORE_MOVES = Object.fromEntries(Object.keys(MOVES).map((t) => [t, [...(MORE_OWN[t] ?? []), ...(EXTRA_MOVES[t] ?? [])]]));
 // Moves only one Pokémon (or its line) knows, as in the games: its own, always among its four
 // (movesetOf), drawn as a signature move. { type, power, physical, dex: [who knows it], and its
-// rule as the games have it: judgment (Arceus: its plate's type, so the type that does most to
-// the other), crit: "high" (1 in 8) | "always", flying (hits a Flying type, neutral) }.
+// rule as the games have it: judgment (Arceus: its Plate's type, none Normal: abilities.js
+// judgmentType, pickMove `how.held`), crit: "high" (1 in 8) | "always", flying (hits a Flying type, neutral) }.
 export const EXCLUSIVE = {
   "Judgment": { type: "normal", power: 100, physical: false, dex: [493], judgment: true },
   "Kowtow Cleave": { type: "dark", power: 85, physical: true, dex: [983] }, // Kingambit's: never misses (the games')
@@ -216,9 +216,6 @@ export function movesetOf(attacker, chosen = null) {
   return types.flatMap((t) => [{ type: t, name: MOVES[t][0], physical: true }, { type: t, name: MOVES[t][1], physical: false }]);
 }
 
-// Judgment's type against `target`: the one that does most (the first of TYPE_ORDER on a tie).
-const TYPE_ORDER = Object.keys(MOVES);
-export const judgedType = (target) => TYPE_ORDER.reduce((best, t) => (effectOn(t, target) > effectOn(best, target) ? t : best), "normal");
 // One move by `attacker` at `target` (fighter keys): { type, name, physical, ultimate, crit, miss,
 // power, mul, eff }. `mul`: what it does to the damage besides its power (0 when it misses).
 // `how.targetSize`: a small target is harder to hit (weather.js sizeMiss).
@@ -321,10 +318,13 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   const locked = how.lock ? all.filter((m) => m.name === how.lock) : [];
   const fresh = (l) => { const ok = l.filter((m) => !(NO_REPEAT.has(m.name) && m.name === how.last)); return ok.length ? ok : l; };
   const set = forced.length ? forced : locked.length ? locked : fresh(all);
-  const own = typesOf(attacker);
+  // `how.selfTypes`: its types now, if not its own (Arceus' Plate, Protean's); `how.held`: what it
+  // holds (Judgment: its Plate's type).
+  const own = how.selfTypes ?? typesOf(attacker);
+  const judged = judgmentType(how.held);
   const stabOf = (t) => (own.includes(t) ? STAB : 1);
   // What each would do (its own move as its rule makes it: Judgment's type, Arrows on a flier).
-  const typeOf = (m) => (EXCLUSIVE[m.name]?.judgment ? judgedType(target) : (m.name === "Weather Ball" && WEATHER_BALL[how.weather]) || m.type);
+  const typeOf = (m) => (EXCLUSIVE[m.name]?.judgment ? judged : (m.name === "Weather Ball" && WEATHER_BALL[how.weather]) || m.type);
   // `how.targetTypes`: the types it has now, if not its own (Protean's: the AI sees it).
   const effOn = (t) => (how.targetTypes ? effectOnTypes(t, how.targetTypes) : effectOn(t, target));
   const effOf = (m) => { const e = effOn(typeOf(m)); return e === 0 && EXCLUSIVE[m.name]?.flying && typesOf(target).includes("flying") ? 1 : e > 0 && isFixed(m.name) ? 1 : e; }; // (fixed damage: neither super effective nor resisted)
@@ -435,9 +435,9 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   // Its kind: its own move's (the games'); a type's signature move as the move it rose from (a
   // Fire Punch risen to Blast Burn hits with its Attack: drawn special, it fell to its weaker side).
   const physical = ex ? ex.physical : base.physical;
-  // Judgment: the type that does most to it (its plate's; Arceus is that type: STAB).
+  // Judgment: its Plate's type (none: Normal); Arceus is that type: STAB.
   const ball = !rises && name === "Weather Ball" && WEATHER_BALL[how.weather]; // (Weather Ball in the weather: its type, twice as strong)
-  const type = ex?.judgment ? judgedType(target) : ball || base.type;
+  const type = ex?.judgment ? judged : ball || base.type;
   let eff = how.targetTypes ? effectOnTypes(type, how.targetTypes) : effectOn(type, target);
   if (ex?.flying && eff === 0 && typesOf(target).includes("flying")) eff = 1; // Thousand Arrows: a Flying type no shield
   if (fixed && eff > 0) eff = 1; // (neither super effective nor resisted)

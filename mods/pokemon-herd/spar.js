@@ -118,7 +118,8 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
     const by = (to) => (to === "a" ? "b" : "a");
     // (A fixed-damage one, Super Fang: its share as it is, of the other's health now: trainer.js fixedDamage.
     // `to`: the target's key; a mirror spar has the same one as A and B.)
-    const dmgOf = (X, Y, to) => (m) => { const d = damage(X.key, Y.key, () => 0.5, { mul: typesOfKey(X.key).includes(m.type) ? 1.5 : 1, type: m.type, ...moveHow({ ...m, power: m.power ?? powerOf(m.name) }), targetHp: hp[to], ctx: { na: X.nature, nb: Y.nature, ea: X.effort, eb: Y.effort } }); return d.fixed ? d.dmg : d.dmg * SPAR_HIT; };
+    // (Its types and the other's as they are now: Arceus' Plate, Protean's, Burn Up's: abilities.js typesNow.)
+    const dmgOf = (X, Y, to) => (m) => { const d = damage(X.key, Y.key, () => 0.5, { mul: typesNow(ab[by(to)], typesOfKey(X.key)).includes(m.type) ? 1.5 : 1, type: m.type, ...moveHow({ ...m, power: m.power ?? powerOf(m.name) }), targetHp: hp[to], ctx: { na: X.nature, nb: Y.nature, ea: X.effort, eb: Y.effort, ...(ab[to].typeAs || ab[to].lost ? { tt: typesNow(ab[to], typesOfKey(Y.key)) } : {}) } }); return d.fixed ? d.dmg : d.dmg * SPAR_HIT; };
     // Its moves' power as it can tell now (abilities.js powerNow: Facade burned, Brine on one low; moving
     // first or after by Speed and priority, Avalanche and the like hit first).
     const guess = (to, m) => { const me = by(to), pr = PRIORITY[m.name] ?? 0, later = pr < 0 || (pr === 0 && speed(to) > speed(me));
@@ -131,7 +132,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       const best = Math.max(0, ...movesetOf(Y.key, Y.moves).filter((f) => !f.status && (!c.kind || (c.kind === "physical") === !!f.physical)).map(dmgOf(Y, X, me)));
       return best >= hp[me] ? 0 : counterShare(m.name, { dmg: best, physical: c.kind ? c.kind === "physical" : true }, hpRatio(X.key, Y.key));
     };
-    const how = (X, Y, to) => ({ targetSize: Y.size, moves: X.moves, weather, lock: lockOf(ab[by(to)]), last: ab[by(to)].last, targetConfused: ab[to].confused ?? 0, immune: (m) => knownImmune(ab[to], m, slotsOf(parseInt(side[to].key, 10))), ai: true, stages: ab[by(to)].st, selfHp: hp[by(to)], first: round === 0, selfStatus: st[by(to)].status ?? null,
+    const how = (X, Y, to) => ({ targetSize: Y.size, moves: X.moves, weather, selfTypes: typesNow(ab[by(to)], typesOfKey(X.key)), held: ab[by(to)].item, ...(ab[to].typeAs || ab[to].lost ? { targetTypes: typesNow(ab[to], typesOfKey(Y.key)) } : {}), lock: lockOf(ab[by(to)]), last: ab[by(to)].last, targetConfused: ab[to].confused ?? 0, immune: (m) => knownImmune(ab[to], m, slotsOf(parseInt(side[to].key, 10))), ai: true, stages: ab[by(to)].st, selfHp: hp[by(to)], first: round === 0, selfStatus: st[by(to)].status ?? null,
       fails: (m) => moveFails(m, failCtx(by(to), to, (PRIORITY[m.name] ?? 0) < 0 && willHurt(to))), targetStatus: st[to].status ?? null, dmgOf: (m) => (COUNTER[m.name] ? counterGuess(X, Y, to, m) : dmgOf(X, Y, to)({ ...m, power: guess(to, m) })), targetHp: hp[to], slower: speed(to) > speed(by(to)),
       selfAb: ab[by(to)].ab, protectRun: ab[by(to)].protectRun ?? 0, foeIdle: !willHurt(to),
       threatened: movesetOf(Y.key, Y.moves).some((m) => !m.status && dmgOf(Y, X, by(to))(m) >= hp[by(to)]), foeBest: Math.max(0, ...movesetOf(Y.key, Y.moves).filter((m) => !m.status).map(dmgOf(Y, X, by(to)))) });

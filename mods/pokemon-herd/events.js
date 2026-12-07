@@ -138,8 +138,9 @@ export function raidHit(r, key, pane, type, now, rnd = Math.random, how = {}) {
   // moves with a rule of their own, Fake Out, Explosion, Fly, hit here as plain moves: a raid is one blow.)
   const dmg = how.move?.miss ? 0 : Math.max(RAID_CHIP * RAID_HP, (isOhko(how.move?.name) ? 0 : d.dmg) * (how.working && !d.fixed ? WORKING_HIT : 1)) / bulk;
   const hp = Math.max(0, r.hp - dmg);
-  const bm = pickMove(r.boss.dex, key, rnd, { weather: how.weather }); // the boss's answer: its move (never a dash: it stands)
-  const b = damage(r.boss.dex, key, rnd, { alphaAttacker: !!r.boss.alpha, alphaTarget: !!how.alpha, shadowTarget: !!how.shadow, mul: bm.mul, type: bm.type, ...moveHow(bm), ctx: { nb: how.nature } });
+  // (`how.types`: the attacker's types now, if not its own: Arceus' Plate's.)
+  const bm = pickMove(r.boss.dex, key, rnd, { weather: how.weather, ...(how.types ? { targetTypes: how.types } : {}) }); // the boss's answer: its move (never a dash: it stands)
+  const b = damage(r.boss.dex, key, rnd, { alphaAttacker: !!r.boss.alpha, alphaTarget: !!how.alpha, shadowTarget: !!how.shadow, mul: bm.mul, type: bm.type, ...moveHow(bm), ctx: { nb: how.nature, ...(how.types ? { tt: how.types } : {}) } });
   const back = hp > 0 ? { type: bm.type, name: bm.name, crit: bm.crit, ultimate: bm.ultimate, miss: bm.miss, eff: b.eff, dmg: b.dmg * 0.75 * RAID_BACK * (1 - 0.02 * Math.min(5, how.hearts ?? 0)) } : null;
   const mv = how.move ? { name: how.move.name, physical: how.move.physical, crit: how.move.crit, ultimate: how.move.ultimate, miss: how.move.miss, ...(how.move.boosted ? { boosted: how.move.boosted } : {}) } : {};
   const hit = { at: now, pane, key, type, eff: d.eff, dmg, ...mv, ...(back ? { back } : {}), ...(how.drop ? { drop: true } : {}) };

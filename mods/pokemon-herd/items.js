@@ -2,8 +2,8 @@
 import { EVOLVE_HOW, EVOLVES_FROM } from "./species.js";
 import { nameOf, evolutionsOf } from "./dex.js";
 import { isPhysicalKey, fighterKey } from "./trainer.js";
-import { itemUse, useItem, HELD_IDS, CARE_HELD, BATTLE_HELD, MAX_HEARTS } from "./picks.js";
-import { BATTLE_ITEMS } from "./abilities.js";
+import { itemUse, useItem, HELD_IDS, CARE_HELD, BATTLE_HELD, PLATE_HELD, MAX_HEARTS } from "./picks.js";
+import { BATTLE_ITEMS, PLATE_NAMES } from "./abilities.js";
 import { FORM_TOOLS, NECTARS, REGION_MAPS } from "./form-items.js";
 const BATTLE_ICON = {"life-orb": "🔮", "choice-band": "🎗️", "choice-specs": "👓", "choice-scarf": "🧣", "focus-sash": "🎀", "expert-belt": "🥋", "muscle-band": "💪", "wise-glasses": "🤓", "assault-vest": "🦺", "eviolite": "💎", "rocky-helmet": "⛑️", "shell-bell": "🐚", "quick-claw": "🦅", "scope-lens": "🔭", "weakness-policy": "📜", "air-balloon": "🎈", "flame-orb": "🔥", "toxic-orb": "☠️"};
 // What each does in a battle (itemAbout).
@@ -42,6 +42,8 @@ export const ITEMS = {
   "exp-share": { name: "Exp. Share", icon: "📡", art: "items/exp-share", kind: "held" },
   // For battles (abilities.js BATTLE_ITEMS), one at a time, as the games'.
   ...Object.fromEntries(BATTLE_HELD.map((id) => [id, { name: BATTLE_ITEMS[id], icon: BATTLE_ICON[id], art: `items/${id}`, kind: "held", battle: true }])),
+  // The Plates (abilities.js PLATES): only from the Shop, as the games' are rare finds.
+  ...Object.fromEntries(PLATE_HELD.map((id) => [id, { name: PLATE_NAMES[id], icon: "🪨", art: `items/${id}`, kind: "held", battle: true }])),
   honey: { name: "Honey", icon: "🍯", art: "items/honey", kind: "use" },
   "azure-flute": { name: "Azure Flute", icon: "🪈", art: "items/azure-flute", kind: "use" },
   // From the Shop: for the whole herd, BOOST_MS each (the Festival Ticket at once).
@@ -74,6 +76,8 @@ export const PRICE = {
   ...Object.fromEntries(CARE_HELD.map((id) => [id, 2000])),
   // For battles: the strongest dearest (as the games' Battle Points: Life Orb, Choice, Focus Sash 48 BP, the rest 32).
   ...Object.fromEntries(BATTLE_HELD.map((id) => [id, ["life-orb", "choice-band", "choice-specs", "choice-scarf", "focus-sash", "assault-vest", "weakness-policy"].includes(id) ? 4000 : 2500])),
+  // A Plate: ₽1,000, a lesser thing than the Battle Points items above (×1.2 on one type only).
+  ...Object.fromEntries(PLATE_HELD.map((id) => [id, 1000])),
   "x-speed": 150, "poke-flute": 100, "x-attack": 200, "soda-pop": 100, "festival-ticket": 250,
 };
 export const MAX_MONEY = 999999;
@@ -174,6 +178,7 @@ export function itemAbout(id) {
   if (id === "soothe-bell") return "For a Pokémon to hold: every heart it gains is two.";
   if (id === "amulet-coin") return "For a Pokémon to hold: it finds items twice as often.";
   if (id === "exp-share") return "For a Pokémon to hold: each job its agent finishes also counts for the Pokémon on screen furthest from evolving.";
+  if (PLATE_HELD.includes(id)) return "Held: its type's moves ×1.2. Arceus holding it: that type, and Judgment that type.";
   if (BATTLE_ABOUT[id]) return `For a Pokémon to hold in battle: ${BATTLE_ABOUT[id][0].toLowerCase()}${BATTLE_ABOUT[id].slice(1)}`;
   if (id === "leftovers") return "For a Pokémon to hold: it never goes hungry, however long its agent waits on you; in battle, a sixteenth of its health back each exchange.";
   if (id === "honey") return "Calls a wild Pokémon over right away, with its gift.";

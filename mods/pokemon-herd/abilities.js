@@ -93,6 +93,7 @@ export const WORKS = new Set([
   "poison-point", // (Static, Flame Body too, in battle: a status on touching it, contactStatus)
   "regenerator", "natural-cure", // switching out (main.js): a third of its health back; its status gone
   "bad-dreams", // (the other asleep: an eighth of its health at each round's end, badDreams)
+  "multitype", // (Arceus: its Plate's type, none Normal; Judgment that type: newSide, PLATES)
 ]);
 export const works = (key) => WORKS.has(key);
 
@@ -101,7 +102,23 @@ export const stageMul = (n) => (n >= 0 ? (2 + n) / 2 : 2 / (2 - n));
 const clampStage = (n) => Math.max(-6, Math.min(6, n));
 // One side of a battle: its ability, health and stages (kept while the two face each other).
 // `gear`: { item (what it holds: BATTLE_ITEMS), nfe (it can still evolve: Eviolite) }.
-export const newSide = (ab, hp = 1, gear = {}) => ({ ab: ab || "", hp, st: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, fire: false, item: gear.item || "", nfe: !!gear.nfe, used: false, locked: null });
+// Multitype (Arceus) holding a Plate: that type (`typeAs`, as Protean's: its STAB, what hurts it and
+// what can't) while it's in; none: Normal, its own.
+export const newSide = (ab, hp = 1, gear = {}) => ({ ab: ab || "", hp, st: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, fire: false, item: gear.item || "", nfe: !!gear.nfe, used: false, locked: null,
+  ...(ab === "multitype" && PLATES[gear.item] ? { typeAs: PLATES[gear.item] } : {}) });
+
+// The Plates, as the games' (Gen 9): held, its type's moves ×1.2; Arceus (Multitype) holding one is
+// that type, and its Judgment too. Never knocked off Arceus.
+export const PLATES = {
+  "flame-plate": "fire", "splash-plate": "water", "zap-plate": "electric", "meadow-plate": "grass", "icicle-plate": "ice",
+  "fist-plate": "fighting", "toxic-plate": "poison", "earth-plate": "ground", "sky-plate": "flying", "mind-plate": "psychic",
+  "insect-plate": "bug", "stone-plate": "rock", "spooky-plate": "ghost", "draco-plate": "dragon", "dread-plate": "dark",
+  "iron-plate": "steel", "pixie-plate": "fairy",
+};
+export const PLATE_NAMES = Object.fromEntries(Object.keys(PLATES).map((id) => [id, id.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ")]));
+export const plateType = (item) => PLATES[item] ?? null;
+// Judgment's type: its user's Plate's; none, Normal (as the games').
+export const judgmentType = (item) => PLATES[item] ?? "normal";
 
 // Items held in battle, as the games' (their names; what each does, below and items.js itemAbout).
 // One used up (Focus Sash, Weakness Policy, Air Balloon) is gone for the rest of the battle only, as
@@ -248,7 +265,9 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
     // Protean, Libero (as Gen 9's): before its first move after it comes in, it becomes that move's
     // type, once (said then); STAB is that type's from then on (its own types' no more), and it's
     // hit as that type till it leaves (att.typeAs; main.js ctx.tt).
-    case "protean": case "libero":
+    // Multitype holding a Plate: as that one type, the same (newSide `typeAs`).
+    case "protean": case "libero": case "multitype":
+      if (!att.typeAs) break;
       if (type === att.typeAs && !move.stab) base *= 1.5;
       else if (type !== att.typeAs && move.stab) base /= 1.5;
       break;
@@ -298,6 +317,7 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   // Eviolite, one that can still evolve: both ×1.5).
   const gear = { "life-orb": 1.3, "choice-band": physical ? 1.5 : 1, "choice-specs": physical ? 1 : 1.5, "expert-belt": eff > 1 ? 1.2 : 1, "muscle-band": physical ? 1.1 : 1, "wise-glasses": physical ? 1 : 1.1 }[att.item] ?? 1;
   if (gear !== 1) atk(att.item, gear);
+  if (PLATES[att.item] && PLATES[att.item] === type) base *= 1.2; // (a Plate: its type's moves, unsaid, as the games' type-boosting items)
   if (def.item === "assault-vest" && !physical) def_("assault-vest", 1 / 1.5);
   if (def.item === "eviolite" && def.nfe) def_("eviolite", 1 / 1.5);
   // Stages: its Attack (or Sp. Atk) over the target's Defense (or Sp. Def). A crit ignores the
@@ -578,7 +598,7 @@ export function powerNow(move, c = {}) {
 // one asleep ("woke"), Smelling Salts cures one paralysed ("cured"): `target` its side ({ item }),
 // `st` its status holder ({ status, sleep }). What happened, or null.
 export function afterLanded(move, target, st) {
-  if (move.name === "Knock Off" && heldItem(target)) { target.item = ""; return "knock"; }
+  if (move.name === "Knock Off" && heldItem(target) && !(target.ab === "multitype" && PLATES[target.item])) { target.item = ""; return "knock"; } // (Arceus' Plate stays)
   if (move.name === "Wake-Up Slap" && st.status === "slp") { st.status = null; st.sleep = 0; return "woke"; }
   if (move.name === "Smelling Salts" && st.status === "par") { st.status = null; return "cured"; }
   return null;
