@@ -442,3 +442,17 @@ test("catching: nothing rises (a risen move could knock it out)", () => {
   }
 });
 
+
+// A defensive rise weighs the other's last move, as pokeemerald's AI_CV_SpDefUp / AI_CV_DefenseUp:
+// at 60% health, Calm Mind after a physical hit always −2 (Psychic chosen over it); after a special
+// one, sometimes kept.
+test("setup moves: Calm Mind weighs the other's last move", async () => {
+  const { movesetOf } = await import("../mods/pokemon-herd/moves.js");
+  const moves = ["Psychic", "Calm Mind"];
+  const phys = { name: "Earthquake", physical: true }, spec = { name: "Flamethrower", physical: false };
+  const ai = (foeLast) => ({ moves, ai: true, dmgOf: () => 0.1, targetHp: 1, stages: {}, selfHp: 0.6, first: false, foeLast });
+  const count = (foeLast) => { let n = 0; for (let i = 0; i < 400; i++) if (pickMove("65", "94", Math.random, ai(foeLast)).name === "Calm Mind") n++; return n; };
+  assert.ok(movesetOf("65", moves).some((m) => m.name === "Calm Mind" && m.status));
+  const afterPhys = count(phys), afterSpec = count(spec);
+  assert.ok(afterSpec > afterPhys + 20, `special ${afterSpec} vs physical ${afterPhys}`);
+});

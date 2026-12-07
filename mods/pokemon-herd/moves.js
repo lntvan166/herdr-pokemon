@@ -252,6 +252,7 @@ function inflictScore(m, how, target, rnd, canKO) {
 // AI_SetupFirstTurn; pokeemerald-expansion's checks): from 100; a stat it raises already +3 or more
 // −1 (61%); at full health +2 (50%); between 40% and 70% −2 (84%), under 40% −2; its first turn
 // facing this one +2 (69%); Dragon Dance and the like (Speed) +1 when the other is faster (50%).
+// A defensive rise (Calm Mind, Bulk Up) also weighs the other's last move (`how.foeLast`), below.
 // Never (−10): all it raises at +6, the other able to knock it out this turn (`how.threatened`) or
 // it able to knock the other out now,
 // catching a wild one (`how.catching`), an Attack or Sp. Atk rise with no move of that kind to use
@@ -266,10 +267,27 @@ function setupScore(m, how, set, rnd, canKO = false) {
   const useful = ups.some(([s]) => (s === "atk" ? hits.some((x) => x.physical) : s === "spa" ? hits.some((x) => !x.physical) : true));
   if (!useful) return 80;
   let sc = 100;
-  if (ups.some(([s]) => (st[s] ?? 0) >= 3)) { if (rnd() >= 100 / 256) sc -= 1; }
-  else if (hp >= 0.999 && rnd() >= 0.5) sc += 2;
-  if (hp < 0.4) sc -= 2;
-  else if (hp <= 0.7 && rnd() >= 40 / 256) sc -= 2;
+  // A defensive rise (Calm Mind, Cosmic Power: Sp. Def's; Bulk Up, Iron Defense: Defense's; none
+  // with Speed in it), as pokeemerald's AI_CV_SpDefUp / AI_CV_DefenseUp: below 70% (and 22% of the
+  // time above), it looks at the other's last move (`how.foeLast`): one this rise does nothing
+  // against (a physical hit for Sp. Def, a special one for Defense) −2; one it does, −2 at 59%;
+  // none, or a status move, −2 at 77%. Below 40%: −2.
+  const guard = ups.some(([s]) => s === "spe") ? null : ups.some(([s]) => s === "spd") ? "spd" : ups.some(([s]) => s === "def") ? "def" : null;
+  if (guard) {
+    if ((st[guard] ?? 0) >= 3) { if (rnd() >= 100 / 256) sc -= 1; }
+    else if (hp >= 0.999 && rnd() >= 0.5) sc += 2;
+    if (hp < 0.7 || rnd() >= 200 / 256) {
+      const f = how.foeLast;
+      if (hp < 0.4) sc -= 2;
+      else if (f && !f.status && (guard === "spd") === !!f.physical) sc -= 2;
+      else if (!(f && !f.status && rnd() < 60 / 256) && !(rnd() < 60 / 256)) sc -= 2;
+    }
+  } else {
+    if (ups.some(([s]) => (st[s] ?? 0) >= 3)) { if (rnd() >= 100 / 256) sc -= 1; }
+    else if (hp >= 0.999 && rnd() >= 0.5) sc += 2;
+    if (hp < 0.4) sc -= 2;
+    else if (hp <= 0.7 && rnd() >= 40 / 256) sc -= 2;
+  }
   if (how.first && rnd() >= 80 / 256) sc += 2;
   if (ups.some(([s]) => s === "spe") && how.slower && rnd() >= 0.5) sc += 1;
   return sc;
