@@ -2804,3 +2804,51 @@ test("a wild fight: Bad Dreams never knocks out a wild one, it leaves a sliver",
   const fx = st.visitor.fight;
   assert.ok(0.06 + (fx.left?.wild ?? 0) >= 0.0099, `a sliver left (${0.06 + (fx.left?.wild ?? 0)})`);
 });
+
+// A type that changes as it moves (the Legend Plate's Judgment, Protean): the exchange is reckoned
+// first and played after, so its tag shows the type it was till its own move sets off, then the
+// new one (not the new one from the start, under the other's blow before it).
+const typeFight = (own, wild) => {
+  seed();
+  setPanes({ ...H.store.get(ids.MOD).panes, p1: { jobs: 1, mega: "off", ...own } });
+  const st = view({ rows: 1, scale: 0.75 });
+  st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+  const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+  const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+  st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+  st.tick(cx);
+  const now = Date.now();
+  st.visitor = { id: `ty${own.dex}`, pick: { hp: 1, ...wild }, dir: "l", row: 0, from: 800, to: -40, start: now - 2000, dur: 60000, x: 800, purse: 0, gift: "none", giftAt: now - 9000 };
+  Object.assign(st.mons.t1, { x: 760, moving: false, react: null, restUntil: 0, battleUntil: 0, sparNotes: [] });
+  st.dropAt = { addr: "t1", dizzy: false };
+  st.tick(cx);
+  return st;
+};
+const tagsAt = (st, t) => { const real = Date.now; Date.now = () => t; try { return drawn(st).split("\n").filter((s) => /^[A-Z]{3}$/.test(s)); } finally { Date.now = real; } };
+test("a wild fight: the Legend Plate's Arceus, the slower, shows its Judgment's type only from its own move", async () => {
+  const { judgedType } = await import("../mods/pokemon-herd/moves.js");
+  const { typesOf } = await import("../mods/pokemon-herd/trainer.js");
+  const realRandom = Math.random; Math.random = () => 0.5;
+  try {
+    const st = typeFight({ dex: 493, abil: 0, held: "legend-plate", moves: ["Judgment"] }, { dex: 101, abil: 0, moves: ["Swift"] });
+    const fx = st.visitor.fight;
+    assert.ok(fx.wildFirst, "Electrode first");
+    assert.equal(fx.ownMove?.name, "Judgment");
+    const tag = judgedType(typesOf(101)).slice(0, 3).toUpperCase();
+    assert.equal(st.visitor.abil.o.typeAs, judgedType(typesOf(101)), "reckoned: it became it");
+    assert.deepEqual(tagsAt(st, fx.backHit), [], "under Electrode's blow: still Normal, no tag");
+    assert.deepEqual(tagsAt(st, fx.hitAt), [tag], "its Judgment landing: the new type");
+  } finally { Math.random = realRandom; }
+});
+test("a wild fight: a wild Protean one, the slower, shows its new type only from its own move", () => {
+  const realRandom = Math.random; Math.random = () => 0.5;
+  try {
+    const st = typeFight({ dex: 101, abil: 0, moves: ["Swift"] }, { dex: 908, abil: 2, moves: ["Flower Trick"] });
+    const fx = st.visitor.fight;
+    assert.ok(!fx.wildFirst, "Electrode first");
+    assert.equal(fx.wildMove?.name, "Flower Trick");
+    assert.equal(st.visitor.abil.w.typeAs, "grass");
+    assert.deepEqual(tagsAt(st, fx.hitAt), [], "under Electrode's blow: Grass/Dark, no tag");
+    assert.deepEqual(tagsAt(st, fx.backHit), ["GRA"], "its Flower Trick landing: Grass");
+  } finally { Math.random = realRandom; }
+});

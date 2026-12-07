@@ -800,6 +800,8 @@ const sparStatusAt = (m, now) => {
 // The type Protean made it (left of its health bar, while it's in): "GRA" in Grass's colour.
 const typeTag = (x, top, ty) => div().absolute().left(x - 42).top(Math.max(0, top - 3)).h(10).px(2).rounded(2).flex().items_center()
   .bg(TYPE_COLOR[ty] ?? "#888888").text_size(7.5).font_bold().text_color(typeText(ty)).child(typeLabel(ty).slice(0, 3).toUpperCase());
+// The type it shows now: the one before this exchange till its move sets off (fx.typeWas), then its own.
+const typeShown = (side, was, now) => (was && now < was.at ? was.from : side?.typeAs ?? null);
 const healthBar = (x, top, hp, lost = null) => div().absolute().left(x - 18).top(Math.max(1, top)).w(36).h(5).rounded(2).bg("#00000066").overflow_hidden()
   .when(hp <= RED, (el) => el.loop("opacity", { from: 0.35, to: 1, period: 600 }))
   .when(!!lost, (el) => el.child(div().id(lost.id).absolute().left(0).top(0).h_full().w(Math.round(36 * (lost.first ? lost.prev : hp))).bg("#ffffff").opacity(0.85)
@@ -3243,7 +3245,8 @@ export default class PokemonHerd extends View {
       // Its health bar, while it stands (fainted, it goes with it: it stayed, empty, as it sank).
       if (!v.fainted || now - v.fainted < 600) root.child(hpBar(x));
       if (v.pick.status && !v.fainted) root.child(statusTag(x, headY - 6, v.pick.status)); // (burned, paralysed…: its tag)
-      if (v.abil?.w?.typeAs && !v.fainted) root.child(typeTag(x, headY - 6, v.abil.w.typeAs)); // (Protean: the type it is now)
+      const wty = typeShown(v.abil?.w, fx.typeWas?.wild, now);
+      if (wty && !v.fainted) root.child(typeTag(x, headY - 6, wty)); // (Protean: the type it is now, from its move)
       // Its ability as they met (Intimidate…), over its head before the moves.
       const en = fx.entry;
       if (en && now >= en.at && now < en.until) root.child(fxWord(`entry-${v.id}-${en.at}`, [en.text, ABIL_COLOR], x, wordTop(headY, 16), this.fxFirst(`entry-${v.id}-${en.at}`) ? 0 : now < en.until - 260 ? 1 : 2));
@@ -4708,6 +4711,7 @@ export default class PokemonHerd extends View {
         const given = { own: null, wild: null }; // (a status given by a move: drawn as it lands)
         const st0 = { own: so.status ?? null, wild: sw.status ?? null };
         const proSaid = { own: "", wild: "" }; // (Protean: its new type, said as it moves)
+        const type0 = { own: so.typeAs ?? null, wild: sw.typeAs ?? null }; // (its type before this exchange: its tag till it moves, typeWas)
         // Confused, it hits itself: a typeless 40, physical, its Attack on its own Defense (its share of its health).
         const selfHitOf = (key, nature, effort) => gameDamage(key, key, CONFUSE_POWER, true, 1, Math.random(), { na: nature, ea: effort, nb: nature, eb: effort });
         const cnf0 = { own: !!so.confused, wild: !!sw.confused }; // (confused before: its dizzy look only when newly so)
@@ -5003,6 +5007,12 @@ export default class PokemonHerd extends View {
         const proAt = (t) => t - CHARGE_MS - PRO_MS;
         if (proSaid.own) { const a = proAt(ownLaunch); dm.sparNotes = [...(dm.sparNotes ?? []).filter((n) => n.until > now), { at: a, until: a + PRO_MS, text: proSaid.own, color: ABIL_COLOR }]; }
         if (proSaid.wild) { const a = proAt(backLaunch); v.fight.wildPro = { text: proSaid.wild, at: a, until: a + PRO_MS }; }
+        // Its type tag: the type it was till its own move sets off (its Protean note, or its move's
+        // name), then the new one (the Legend Plate's Judgment too); not the new one under a blow before it.
+        const typeWas = {};
+        if ((so.typeAs ?? null) !== type0.own) typeWas.own = { from: type0.own, at: proSaid.own ? proAt(ownLaunch) : ownLaunch - CHARGE_MS };
+        if ((sw.typeAs ?? null) !== type0.wild) typeWas.wild = { from: type0.wild, at: proSaid.wild ? proAt(backLaunch) : backLaunch - CHARGE_MS };
+        if (typeWas.own || typeWas.wild) v.fight.typeWas = typeWas;
         if (costSaid.wild.length) v.fight.wildCost = { text: costSaid.wild.join(" · "), at: wildCostAt, until: wildCostAt + SETUP_NOTE_MS };
         // The other abilities, in the words of the hit they touched ("Super effective! · Levitate").
         const named = { hit: [...said(words.hit), ...stageSaid.hit], back: [...said(words.back), ...stageSaid.back] };
@@ -6025,7 +6035,8 @@ export default class PokemonHerd extends View {
           .when(ownHp(m, now) < 1 && !(m.sparHp && now < m.sparHp.until), (el) => el.child(healthBar(SLOT_MID, headY - 6, ownHp(m, now), this.lostOf(`own-${a.address}`, m.hpLost, now))))
           // Its status in this encounter (burned, paralysed…: its tag by its bar).
           .when(!!this.visitor?.statuses?.[a.address] && !(now < (m.restUntil ?? 0)), (el) => el.child(statusTag(SLOT_MID, headY - 6, this.visitor.statuses[a.address])))
-          .when(this.visitor?.abil?.own === a.address && !!this.visitor.abil.o?.typeAs && !(now < (m.restUntil ?? 0)), (el) => el.child(typeTag(SLOT_MID, headY - 6, this.visitor.abil.o.typeAs)))
+          .when(this.visitor?.abil?.own === a.address && !!typeShown(this.visitor.abil.o, this.visitor.fight?.own === a.address ? this.visitor.fight.typeWas?.own : null, now) && !(now < (m.restUntil ?? 0)),
+            (el) => el.child(typeTag(SLOT_MID, headY - 6, typeShown(this.visitor.abil.o, this.visitor.fight?.own === a.address ? this.visitor.fight.typeWas?.own : null, now))))
           // Sparring: its status in the battle (SLP from "It fell asleep!" till it wakes), by its bar.
           .when(!!sparStatusAt(m, now), (el) => el.child(statusTag(SLOT_MID, headY - 6, sparStatusAt(m, now))))
           // Sparring: its health in the battle (full, then what each blow leaves it), drained white.
