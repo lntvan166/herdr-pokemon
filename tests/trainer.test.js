@@ -521,3 +521,13 @@ test("natures: all 25, their stats, said on the Box", async () => {
   const seen = new Set(); for (let i = 0; i < 2000; i++) seen.add(T.caughtPick({ dex: 25 }, 1).nature);
   assert.equal(seen.size, 25, "a caught one: any of the 25");
 });
+
+// A raid in a climb: healing as usual while it's on (its window), frozen again after.
+test("Battle Tower: healing as usual during a raid in the climb", async () => {
+  const { healthNow, OWN_REST } = await import("../mods/pokemon-herd/trainer.js");
+  const q = OWN_REST / 4, rec = { hp: 0.2, at: 1000 };
+  assert.equal(healthNow(rec, 1000 + q, 1000), 0.2, "climb: frozen");
+  assert.equal(healthNow(rec, 1000 + 2 * q, 1000, [1000 + q, 1000 + 3 * q]), 0.45, "a raid on: heals");
+  assert.equal(healthNow(rec, 1000 + 4 * q, 1000, [1000 + q, 1000 + 2 * q]), 0.45, "raid over: frozen again");
+  assert.equal(healthNow({ hp: 0.2, at: 0 }, 1000 + q, 1000, [1000, 1000 + q]), 0.2 + 1000 / OWN_REST + 0.25, "before the climb and in the raid, nothing twice");
+});

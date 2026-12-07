@@ -832,25 +832,33 @@ const manualUpdate = () => {
 const keepHp = (pane, rec) => {
   if (!pane) return;
   const now = Date.now();
-  const all = Object.fromEntries(Object.entries(shared(HP_KEY) ?? {}).filter(([, r]) => r && (now < (r.rest ?? 0) || healthNow(r, now, towerNow().run?.at ?? null) < 1))); // (a climb on: as it stands)
+  const all = Object.fromEntries(Object.entries(shared(HP_KEY) ?? {}).filter(([, r]) => r && (now < (r.rest ?? 0) || healthNow(r, now, towerNow().run?.at ?? null, raidThaw()) < 1))); // (a climb on: as it stands)
   setShared(HP_KEY, { ...all, [pane]: rec });
 };
 // A Battle Tower climb on: health stays as it is (no healing by itself) from when it began (`climbFrom`,
 // the strip's, set each tick; hpOf reads it itself: the Bag and the menus have no tick).
-let climbFrom = null;
-const hpOf = (slot) => healthNow(shared(HP_KEY)?.[slot], Date.now(), towerNow().run?.at ?? null);
+let climbFrom = null, climbThaw = null;
+// A raid in the climb (the climb waits for it): healing as usual from its egg (or the climb's start)
+// to its end, [from, to] (trainer.js healed); after it, the team healed in full (raidHealDue).
+const raidThaw = (run = towerNow().run) => {
+  const r = run && loadRaid(shared(RAID_KEY));
+  if (!r || !Number.isFinite(r.at)) return null;
+  const from = Math.max(r.at, run.at), to = Number.isFinite(r.beaten) ? r.beaten : r.until;
+  return Number.isFinite(to) && to > from ? [from, to] : null;
+};
+const hpOf = (slot) => healthNow(shared(HP_KEY)?.[slot], Date.now(), towerNow().run?.at ?? null, raidThaw());
 // A Berry eaten: `amount` more health (the strip it's on picks it up: care).
 const healBy = (slot, amount) => { const hp = hpOf(slot); if (amount && hp != null && hp < 1) keepHp(slot, { hp: Math.min(1, hp + amount), at: Date.now() }); };
 // A Revive: up from fainting at once, with `amount` of its health (its rest kept no more).
 const reviveBy = (slot, amount) => { if (amount && hpOf(slot) === null) keepHp(slot, { hp: amount, at: Date.now() }); };
-const ownHp = (m, now) => (Number.isFinite(m?.hp) ? Math.min(1, m.hp + healed(m.hpAt ?? now, now, climbFrom) / OWN_REST) : 1);
+const ownHp = (m, now) => (Number.isFinite(m?.hp) ? Math.min(1, m.hp + healed(m.hpAt ?? now, now, climbFrom, climbThaw) / OWN_REST) : 1);
 // A climb over: each one's health as it stood, from now on healing again.
-function unfreezeHp(from, now) {
+function unfreezeHp(from, now, thaw = null) {
   const all = shared(HP_KEY) ?? {};
   const next = {};
   for (const [pane, r] of Object.entries(all)) {
     if (!r) continue;
-    const hp = healthNow(r, now, from);
+    const hp = healthNow(r, now, from, thaw);
     next[pane] = hp == null ? r : { ...r, hp, at: now };
   }
   setShared(HP_KEY, next);
@@ -1297,7 +1305,7 @@ export default class PokemonHerd extends View {
     cx.timer.every(250, (cx) => {
       try {
         const t0 = dev?.slow ? Date.now() : 0;
-        climbFrom = towerNow().run?.at ?? null; // (health stays as it is while a climb is on)
+        climbFrom = towerNow().run?.at ?? null; climbThaw = climbFrom == null ? null : raidThaw(); // (health stays as it is while a climb is on, but in a raid)
         readOnce(() => this.tick(cx)); // (each save reads them again)
         if (this.leader) { this.keepVisitor(); this.cardAsked(); }
         if (t0) dev.slow("tick", Date.now() - t0);
@@ -1706,8 +1714,8 @@ export default class PokemonHerd extends View {
     const t = towerNow();
     if (!run) return;
     saveTower({ ...t, best: Math.max(t.best, run.wins), run: null });
-    unfreezeHp(run.at, now); // healing again, from as they stood
-    climbFrom = null;
+    unfreezeHp(run.at, now, raidThaw(run)); // healing again, from as they stood
+    climbFrom = null; climbThaw = null;
     this.towerOver = { at: now, wins: run.wins, best: run.wins > t.best, why };
     if (this.visitor?.trainer?.tower) this.trainerLeave(this.visitor, now);
     this.visitAt = now + 60000;
