@@ -36,7 +36,7 @@ test("clampFighter keeps a stranger's numbers inside the game's", () => {
   assert.equal(dirty({ nature: "brave" }).nature, "brave");
   assert.equal("held" in dirty({ held: "rare-candy-9000" }), false);
   assert.equal(dirty({ held: "life-orb" }).held, "life-orb");
-  assert.equal(dirty({ ab: "made-up" }).ab, "");
+  assert.equal(dirty({ ab: "made-up" }).ab, "blaze");
   assert.equal(dirty({ ab: "blaze" }).ab, "blaze");
   assert.deepEqual(dirty({ moves: [moves[0], "Nope"] }).moves, [moves[0]]);
   assert.equal(dirty({ moves: moves.slice(0, 9) }).moves.length <= 4, true);
@@ -46,6 +46,27 @@ test("clampFighter keeps a stranger's numbers inside the game's", () => {
   assert.equal(clampFighter({ side: side({ key: "6mX" }), look: { dex: 6 } }).look.mega, "X");
   assert.equal(clampFighter({ side: side({ key: "3m" }), look: { dex: 3 } }).look.mega, "");
   assert.equal(clampFighter(null), null);
+});
+
+// Its ability one of its kind's slots (its form's own, or its Mega's), else its first slot's: a
+// stranger's message never gives a Charizard Drizzle or Neutralizing Gas.
+test("clampFighter: an ability only of its species', form's or Mega's slots, else its first", () => {
+  const ab = (key, a, look = { dex: parseInt(key, 10) }) => clampFighter({ side: side({ key, ab: a }), look }).side.ab;
+  assert.equal(ab(6, "solar-power"), "solar-power", "its hidden one");
+  assert.equal(ab(6, "drizzle"), "blaze");
+  assert.equal(ab(6, "neutralizing-gas"), "blaze");
+  assert.equal(ab(6, ""), "blaze");
+  assert.equal(ab("6mX", "tough-claws"), "tough-claws", "its Mega's");
+  assert.equal(ab("6mX", "blaze"), "blaze");
+  assert.equal(ab("6mX", "drought"), "blaze", "Mega Y's, not X's");
+  assert.equal(ab("38f0001", "snow-warning", { dex: 38, form: "0001" }), "snow-warning", "Alolan Ninetales' own");
+  assert.equal(ab("38f0001", "drought", { dex: 38, form: "0001" }), "snow-cloak", "not Kanto's");
+  assert.equal(ab(38, "drought"), "drought");
+  assert.equal(ab(493, "multitype"), "multitype");
+  assert.equal(ab(493, "delta-stream"), "multitype");
+  // (Clamping what's clamped changes nothing.)
+  const once = clampFighter({ side: side({ key: 6, ab: "drizzle" }), look: { dex: 6 } });
+  assert.deepEqual(clampFighter(once), once);
 });
 
 test("fighterOf: look comes from the pick and key", () => {
@@ -158,7 +179,7 @@ test("hardening: strangers' text never throws", () => {
   for (const h of hostile) {
     let r;
     assert.doesNotThrow(() => { r = decodeMsg(JSON.stringify(h)); });
-    if (r) for (const f of r.team) { assert.equal("held" in f.side, false); assert.equal("nature" in f.side, false); assert.equal(f.side.ab, ""); assert.equal(f.side.moves, null); }
+    if (r) for (const f of r.team) { assert.equal("held" in f.side, false); assert.equal("nature" in f.side, false); assert.ok(f.side.ab && f.side.ab !== "__proto__", f.side.ab); /* (its first slot's) */ assert.equal(f.side.moves, null); }
   }
 });
 

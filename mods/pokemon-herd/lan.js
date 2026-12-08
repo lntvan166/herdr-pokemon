@@ -7,8 +7,7 @@ import { sparTurns } from "./spar.js";
 import { MAX_HEARTS } from "./picks.js";
 import { EFFORT_PER_HEART, NATURES, isFormKey } from "./trainer.js";
 import { WALKABLE, hasForm } from "./dex.js";
-import { ABILITY_KEYS } from "./ability-data.js";
-import { megaAbility, BATTLE_ITEMS } from "./abilities.js";
+import { megaAbility, abilityOf, BATTLE_ITEMS } from "./abilities.js";
 import { ITEMS } from "./items.js";
 import { chosenOf } from "./moves.js";
 
@@ -73,6 +72,11 @@ export function clampFighter(f) {
   const key = s.key, kind = megaKind(key);
   const size = num(s.size) ? Math.min(1.5, Math.max(0.5, s.size)) : undefined;
   const moves = Array.isArray(s.moves) ? chosenOf(key, s.moves.filter((n) => typeof n === "string")) : null;
+  // Its ability: one of its kind's slots (its form's own: the key's, else its look's; or its Mega's),
+  // else its first slot's (no Drizzle or Neutralizing Gas on a Charizard by a stranger's word).
+  const dex = parseInt(key, 10), fAt = typeof key === "string" ? key.indexOf("f") : -1;
+  const form = fAt > 0 ? key.slice(fAt + 1) : l.dex === dex && typeof l.form === "string" ? l.form : null;
+  const slotAbs = [0, 1, 2].map((abil) => abilityOf({ dex, form, abil }));
   const side = {
     key, alpha: s.alpha === true, shadow: s.shadow === true,
     hearts: num(s.hearts) ? Math.min(MAX_HEARTS, Math.max(0, Math.floor(s.hearts))) : 0,
@@ -80,7 +84,7 @@ export function clampFighter(f) {
     effort: num(s.effort) ? Math.min(1 + 5 * EFFORT_PER_HEART, Math.max(1, s.effort)) : 1,
     ...(typeof s.nature === "string" && Object.hasOwn(NATURES, s.nature) ? { nature: s.nature } : {}),
     moves: moves ? moves.map((m) => m.name) : null,
-    ab: typeof s.ab === "string" && ABILITY_KEYS.includes(s.ab) ? s.ab : "",
+    ab: typeof s.ab === "string" && s.ab && (slotAbs.includes(s.ab) || s.ab === megaAbility(key)) ? s.ab : slotAbs[0],
     megaAb: megaAbility(key),
     ...(heldOk(s.held) ? { held: s.held } : {}),
     nfe: s.nfe === true,
