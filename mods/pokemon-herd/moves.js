@@ -340,7 +340,8 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   // `how.last`: its move the turn before (Gigaton Hammer, Blood Moon: never twice in a row, NO_REPEAT).
   const all = movesetOf(attacker, how.moves), forced = how.force ? all.filter((m) => m.name === how.force) : [];
   const locked = how.lock ? all.filter((m) => m.name === how.lock) : [];
-  const fresh = (l) => { const ok = l.filter((m) => !(NO_REPEAT.has(m.name) && m.name === how.last)); return ok.length ? ok : l; };
+  // `how.disabled`: a move it can't use now (Cursed Body's disable: abilities.js onContact).
+  const fresh = (l) => { const ok = l.filter((m) => !(NO_REPEAT.has(m.name) && m.name === how.last) && m.name !== how.disabled); return ok.length ? ok : l; };
   const set = forced.length ? forced : locked.length ? locked : fresh(all);
   // `how.selfTypes`: its types now, if not its own (Arceus' Plate, Protean's); `how.held`: what it
   // holds (Judgment: its Plate's type).

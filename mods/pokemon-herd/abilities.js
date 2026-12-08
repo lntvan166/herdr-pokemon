@@ -17,6 +17,7 @@ import { SIG_SELF, SIG_RECOIL } from "./sig-moves.js";
 const SELF_STAGES = { ...GEN_SELF, ...SIG_SELF }, RECOIL = { ...GEN_RECOIL, ...SIG_RECOIL }; // (and the newer signature moves')
 import { MEGA_ABILITIES, FORM_ABILITIES } from "./mega-abilities.js";
 import { FIXED_MOVES, WEIGHT } from "./more-moves.js";
+import { validGender } from "./gender.js";
 import { SPECIES_ABILITIES, ABILITY_KEYS, ABILITY_NAMES, ABILITY_TEXTS, MOVE_FLAGS } from "./ability-data.js";
 
 const INDEX = new Map(ABILITY_KEYS.map((k, i) => [k, i]));
@@ -44,10 +45,20 @@ export function abilityOf(pick, slotKey = "") {
 // A Mega's own ability (mega-abilities.js: Mega Charizard X's Tough Claws), by its fighter key
 // ("6mX"); null for one that isn't a Mega. In a battle it has it while Mega Evolved.
 export const megaAbility = (key) => MEGA_ABILITIES[key] ?? null;
-export const abilityName = (key) => ABILITY_NAMES[INDEX.get(key)] ?? "";
-export const abilityText = (key) => ABILITY_TEXTS[INDEX.get(key)] ?? "";
+// (Legends: Z-A's Mega abilities, not in PokeAPI's list: their names and words here.)
+const ZA_NAMES = { "mega-sol": "Mega Sol", dragonize: "Dragonize", "piercing-drill": "Piercing Drill", eelevate: "Eelevate", "spicy-spray": "Spicy Spray" };
+const ZA_TEXTS = { "spicy-spray": "If the Pokémon is hit by an attack, the attacker is burned." };
+export const abilityName = (key) => ABILITY_NAMES[INDEX.get(key)] ?? ZA_NAMES[key] ?? "";
+export const abilityText = (key) => ABILITY_TEXTS[INDEX.get(key)] ?? ZA_TEXTS[key] ?? "";
 export const isHidden = (pick, slotKey = "") => abilSlot(pick, slotKey) === 2;
 
+// A wild one's gender with Cute Charm leading (`lead`: { ab, pick }): 2 in 3 the other gender to the
+// lead's, as the games' (one of only one gender, a genderless one: as rolled, `g`).
+export function charmGender(lead, g, dex, rnd = Math.random) {
+  if (lead?.ab !== "cute-charm" || !g || (lead.pick?.gender !== "m" && lead.pick?.gender !== "f")) return g;
+  const want = lead.pick.gender === "m" ? "f" : "m";
+  return validGender(dex, want) && rnd() < 2 / 3 ? want : g;
+}
 // A wild one's slot: one of its two (`hidden`: its hidden one, if it has one).
 export function rollAbil(dex, rnd = Math.random, hidden = false, form = null) {
   const s = slotsOf(dex, form);
@@ -65,6 +76,13 @@ export function eggAbil(babyDex, motherSlot, rnd = Math.random) {
 
 // ---- in battle -------------------------------------------------------------------------------
 const flag = (move, f) => (MOVE_FLAGS[move?.name] ?? "").includes(f);
+// Its move touches the other (the contact flag): Long Reach's never do (no Rocky Helmet, Static,
+// Rough Skin… on it), as the games'.
+export const contact = (att, move) => flag(move, "c") && att?.ab !== "long-reach";
+// Its move's added effects (a chance status, flinch, stat drop, confusion): none with Sheer Force
+// (its power up for that, onHit), none on Shield Dust, as the games'.
+export const sheerDrops = (att, move) => att?.ab === "sheer-force" && flag(move, "e");
+export const shielded = (def) => def?.ab === "shield-dust";
 const PINCH = { blaze: "fire", torrent: "water", overgrow: "grass", swarm: "bug" };
 // Immune to a type (and what it gets from it: a quarter of its health back, a stage up, or its fire
 // moves powered up).
@@ -99,6 +117,11 @@ export const WORKS = new Set([
   "opportunist", "defeatist", "moody", "anger-shell", "berserk", "soul-heart", "cotton-down", "gooey", "tangling-hair", "steadfast",
   "intrepid-sword", "dauntless-shield", "download", "thermal-exchange", "electromorphosis", "wind-power", "wind-rider", "dancer",
   "keen-eye", "illuminate", "minds-eye", "sand-veil", "snow-cloak", "tangled-feet", "wonder-skin", "victory-star", "supersweet-syrup",
+  // Statuses, touching and being hit (canStatus, onContact, selfHurt, roundEnd).
+  "insomnia", "vital-spirit", "sweet-veil", "overcoat", "pastel-veil", "damp", "comatose", "soundproof", "shed-skin", "hydration",
+  "early-bird", "leaf-guard", "cute-charm", "aroma-veil", "shield-dust", "effect-spore", "poison-touch", "toxic-chain", "poison-puppeteer",
+  "toxic-boost", "flare-boost", "merciless", "corrosion", "magic-bounce", "good-as-gold", "cursed-body", "rough-skin", "iron-barbs",
+  "aftermath", "innards-out", "liquid-ooze", "long-reach", "mummy", "lingering-aroma", "wandering-spirit", "perish-body", "spicy-spray", "toxic-debris",
 ]);
 export const works = (key) => WORKS.has(key);
 
@@ -110,8 +133,9 @@ const clampStage = (n) => Math.max(-6, Math.min(6, n));
 // Multitype (Arceus) holding a Plate: that type (`typeAs`, as Protean's: its STAB, what hurts it and
 // what can't) while it's in; none: Normal, its own.
 // `gear.dfs`: its Defense and Sp. Def ([def, spd], base stats: the other's Download reads them).
+// `gear.gender`: "m" | "f" (Cute Charm's infatuation: the two opposite).
 export const newSide = (ab, hp = 1, gear = {}) => ({ ab: ab || "", hp, st: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, fire: false, item: gear.item || "", nfe: !!gear.nfe, used: false, locked: null,
-  ...(ab === "multitype" && PLATES[gear.item] ? { typeAs: PLATES[gear.item] } : {}), ...(gear.dfs ? { dfs: gear.dfs } : {}) });
+  ...(ab === "multitype" && PLATES[gear.item] ? { typeAs: PLATES[gear.item] } : {}), ...(gear.dfs ? { dfs: gear.dfs } : {}), ...(gear.gender ? { gender: gear.gender } : {}) });
 
 // The Plates, as the games' (Gen 9): held, its type's moves ×1.2; Arceus (Multitype) holding one is
 // that type, and its Judgment too. Never knocked off Arceus.
@@ -287,13 +311,17 @@ export const fastInWeather = (side, weather) => !!WEATHER_SPEED[side.ab]?.includ
 export function knownImmune(def, move, slots = null) {
   const only = slots && new Set(slots.filter(Boolean)).size === 1;
   if (def.item === "air-balloon" && !def.used && move?.type === "ground") return true;
-  return !!(def.revealed || only) && (immuneTo(def, move) || (!!move?.inflict && !canStatus({ status: null, ab: def.ab, confused: 0 }, move.inflict, [], move.name)));
+  return !!(def.revealed || only) && (immuneTo(def, move) || (!!move?.inflict && (!!statusMoveAt(def, move) || !canStatus({ status: null, ab: def.ab, confused: 0 }, move.inflict, [], move.name))));
 }
+// A status move (one that gives a status: Spore, Will-O-Wisp) at `def`: "bounce" (Magic Bounce: back
+// on its user), "gold" (Good as Gold: nothing), or null.
+export const statusMoveAt = (def, move) => (!move?.status || !move.inflict ? null : def?.ab === "magic-bounce" ? "bounce" : def?.ab === "good-as-gold" ? "gold" : null);
 // Wind moves, as the games' (Gen 9's wind flag; the damaging ones the mod's moves have).
 export const WIND = new Set(["Aeroblast", "Air Cutter", "Bleakwind Storm", "Blizzard", "Fairy Wind", "Gust", "Heat Wave", "Hurricane", "Icy Wind", "Petal Blizzard", "Sandsear Storm", "Springtide Storm", "Twister", "Wildbolt Storm"]);
 export function immuneTo(def, move, eff = move?.eff ?? 1) {
   if (IMMUNE[def.ab]?.type === move?.type) return true;
   if (def.ab === "wind-rider" && WIND.has(move?.name)) return true; // (Wind Rider: a wind move nothing, its Attack up)
+  if (def.ab === "soundproof" && flag(move, "s")) return true; // (Soundproof: a sound move, Hyper Voice or Sing, nothing)
   if (def.item === "air-balloon" && !def.used && move?.type === "ground") return true; // (its balloon up)
   return def.ab === "wonder-guard" && !move?.status && eff <= 1; // (Wonder Guard: damaging moves only, never a status move)
 }
@@ -352,7 +380,8 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   if (!miss && att.ab === "hustle" && move.physical && rnd() < 0.2) miss = true;
   // The rest of accuracy and evasion (accRoll: Victory Star, Sand Veil, Keen Eye…).
   { const ar = accRoll(att, def, move, how, rnd, miss); miss = ar.miss; said.att.push(...ar.att); said.def.push(...ar.def); }
-  // Crits: Super Luck a stage higher (1 in 8), Battle and Shell Armor none.
+  // Crits: Merciless always on one poisoned; Super Luck a stage higher (1 in 8), Battle and Shell Armor none.
+  if (!crit && att.ab === "merciless" && def.status === "psn") { crit = true; said.att.push("merciless"); }
   if (!crit && att.ab === "super-luck" && rnd() < 1 / 16) { crit = true; said.att.push("super-luck"); }
   if (!crit && att.item === "scope-lens" && rnd() < 1 / 16) { crit = true; said.att.push("scope-lens"); } // (a stage up: 1 in 8)
   if (crit && (def.ab === "battle-armor" || def.ab === "shell-armor")) { crit = false; said.def.push(def.ab); }
@@ -366,6 +395,8 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   if (miss) return { mul: 0, type, miss, crit, heal: 0, said };
   // Wind Rider: a wind move does nothing to it, and its Attack goes up.
   if (def.ab === "wind-rider" && WIND.has(move.name)) { said.def.push("wind-rider"); def.revealed = true; raise(def, "atk", 1, [], "", att, said.att); return { mul: 0, type, miss: false, crit, heal: 0, said }; }
+  // Soundproof: a sound move (Hyper Voice, Boomburst) does nothing to it.
+  if (def.ab === "soundproof" && flag(move, "s")) { said.def.push("soundproof"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
   // A one-hit KO (Fissure, Sheer Cold): Sturdy makes nothing of it, as the games'.
   if (OHKO.has(move.name) && def.ab === "sturdy") { said.def.push("sturdy"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
   // Immune: nothing, and what its ability takes from it.
@@ -396,7 +427,7 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
       else if (type !== att.typeAs && move.stab) base /= 1.5;
       break;
     case "technician": if ((move.power ?? 80) <= 60) atk("technician", 1.5); break;
-    case "tough-claws": if (flag(move, "c")) atk("tough-claws", 1.3); break;
+    case "tough-claws": if (contact(att, move)) atk("tough-claws", 1.3); break;
     case "iron-fist": if (flag(move, "p")) atk("iron-fist", 1.2); break;
     case "strong-jaw": if (flag(move, "b")) atk("strong-jaw", 1.5); break;
     case "mega-launcher": if (flag(move, "u")) atk("mega-launcher", 1.5); break;
@@ -409,6 +440,8 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
     case "sharpness": if (/Slash|Cut|Blade|Sword|Scissor|Aerial Ace|Air Cutter|Kowtow Cleave|Ceaseless Edge|Razor|Cleave|Leaf Blade|Night Slash|Psycho Cut|Fury Cutter|Stone Axe/.test(move.name ?? "")) atk("sharpness", 1.5); break;
     case "huge-power": case "pure-power": if (physical) atk(att.ab, 2); break;
     case "guts": if (att.status && physical) atk("guts", 1.5); break; // (and its burn doesn't halve it: below)
+    case "toxic-boost": if (att.status === "psn" && physical) atk("toxic-boost", 1.5); break;
+    case "flare-boost": if (att.status === "brn" && !physical) atk("flare-boost", 1.5); break;
     case "hustle": case "gorilla-tactics": if (physical) atk(att.ab, 1.5); break;
     case "solar-power": if (!physical && how.weather === "sunny") atk("solar-power", 1.5); break;
     case "steelworker": if (type === "steel") atk("steelworker", 1.5); break;
@@ -432,7 +465,7 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
     case "multiscale": case "shadow-shield": if (def.hp >= 0.999) def_(def.ab, 0.5); break;
     case "fur-coat": if (physical) def_("fur-coat", 0.5); break;
     // (A contact Fire move: ½ × 2, as the games'; it was ×2.)
-    case "fluffy": { const x = (flag(move, "c") ? 0.5 : 1) * (type === "fire" ? 2 : 1); if (x !== 1) def_("fluffy", x); break; }
+    case "fluffy": { const x = (contact(att, move) ? 0.5 : 1) * (type === "fire" ? 2 : 1); if (x !== 1) def_("fluffy", x); break; }
     case "ice-scales": if (!physical) def_("ice-scales", 0.5); break;
     case "purifying-salt": if (type === "ghost") def_("purifying-salt", 0.5); break;
     case "dry-skin": if (type === "fire") def_("dry-skin", 1.25); break;
@@ -475,8 +508,12 @@ export const HALF_COST = new Set(["Chloroblast", "Steel Beam", "Mind Blown"]);
 export const SELF_KO = new Set(["Explosion", "Self-Destruct", "Misty Explosion"]);
 // One-hit KOs (more-moves.js FIXED_MOVES "ohko": Fissure, Guillotine, Horn Drill, Sheer Cold).
 export const OHKO = new Set(Object.keys(FIXED_MOVES).filter((n) => FIXED_MOVES[n][2] === "ohko"));
-export function selfHurt(att, move, r, dealt, ratio = 1, def = null) {
-  const out = { hurt: 0, word: "", said: [] };
+// The other's abilities too: Rough Skin and Iron Barbs an eighth of the attacker's health for a
+// move that touches it; knocked out (`defDown`), Aftermath a quarter for one that touched it (none
+// with Damp about), Innards Out what it had left (`dealt`, × `ratio`). Magic Guard spares it all.
+// `chip`: the share of `hurt` that's the other's ability (a wild one being caught never faints of it).
+export function selfHurt(att, move, r, dealt, ratio = 1, def = null, defDown = false) {
+  const out = { hurt: 0, word: "", said: [], chip: 0 };
   const words = [];
   const landed = !r.miss && r.mul > 0;
   const guard = att.ab === "magic-guard";
@@ -492,7 +529,11 @@ export function selfHurt(att, move, r, dealt, ratio = 1, def = null) {
   if (!move.risen && SELF_KO.has(move.name)) { out.hurt += 1; words.push("It fainted!"); }
   if (landed && move.name === "Struggle" && !guard) { out.hurt += 0.25; words.push("Recoil!"); } // (a quarter of its health: Rock Head no help)
   if (landed && att.item === "life-orb" && !guard && !(att.ab === "sheer-force" && flag(move, "e"))) { out.hurt += 0.1; out.said.push("life-orb"); } // (Sheer Force: no Life Orb cost on a move it powers)
-  if (landed && def?.item === "rocky-helmet" && flag(move, "c") && !guard) { out.hurt += 1 / 6; out.said.push("rocky-helmet"); }
+  if (landed && def?.item === "rocky-helmet" && contact(att, move) && !guard) { out.hurt += 1 / 6; out.said.push("rocky-helmet"); }
+  const chip = (x, k) => { out.hurt += x; out.chip += x; out.said.push(k); };
+  if (landed && !guard && contact(att, move) && (def?.ab === "rough-skin" || def?.ab === "iron-barbs")) chip(1 / 8, def.ab);
+  if (landed && !guard && defDown && def?.ab === "aftermath" && contact(att, move) && att.ab !== "damp") chip(1 / 4, "aftermath");
+  if (landed && !guard && defDown && def?.ab === "innards-out" && dealt > 0) chip(dealt * ratio, "innards-out");
   if (landed && dealt > 0 && att.item === "shell-bell") { out.hurt -= (dealt * ratio) / 8; out.said.push("shell-bell"); }
   out.word = words.join(" ");
   return out;
@@ -672,7 +713,7 @@ export function moveFails(move, c = {}) {
   // Healing at full health; Rest asleep already or kept awake (Insomnia); the weather it is already.
   const u = UTILITY[n];
   if (u && (u.heal || u.rest) && c.selfHp !== undefined && c.selfHp >= 0.999) return "full";
-  if (u?.rest && (c.selfStatus === "slp" || NO_REST.has(c.selfAb))) return "rest";
+  if (u?.rest && (c.selfStatus === "slp" || NO_REST.has(c.selfAb) || (c.selfAb === "leaf-guard" && c.weather === "sunny"))) return "rest";
   if (u?.weather && c.weather !== undefined && sameWeather(u.weather, c.weather)) return "weather";
   return "";
 }
@@ -751,21 +792,26 @@ export const forcedMove = (side) => side?.rampage?.move ?? side?.charging ?? nul
 // Its turn lost before it could move: a rampage or a charge ends there (the games').
 export const lostTurn = (side) => { side.rampage = null; side.charging = null; };
 // `move`: the status move's name, if one gives it (a powder, a sound: who's spared).
-export function canStatus(side, what, types = [], move = null) {
+// `c`: { weather (Leaf Guard: none in the sun), by (the side giving it: Corrosion poisons a Poison or
+// Steel type) }.
+export function canStatus(side, what, types = [], move = null, c = {}) {
   // Confused (cnf): apart from the rest (a burned one can be confused too), while it's in; Own Tempo never.
   if (what === "cnf") return !side.confused && side.ab !== "own-tempo";
   if (!what || side.status) return false;
   if (POWDER_MOVES.has(move) && (types.includes("grass") || side.ab === "overcoat")) return false;
-  if (SOUND_MOVES.has(move) && side.ab === "soundproof") return false;
-  if (STATUS_TYPE_IMMUNE[what]?.some((t) => types.includes(t))) return false;
+  if ((SOUND_MOVES.has(move) || flag({ name: move }, "s")) && side.ab === "soundproof") return false;
+  if (side.ab === "leaf-guard" && c.weather === "sunny") return false;
+  if (STATUS_TYPE_IMMUNE[what]?.some((t) => types.includes(t)) && !(what === "psn" && c.by?.ab === "corrosion")) return false;
   if (STATUS_ABIL_IMMUNE[what]?.includes(side.ab) || side.ab === "comatose" || side.ab === "purifying-salt") return false;
   return true;
 }
 // Its turn, if a status takes it: "frz" (still frozen), "par" (fully paralysed), "slp" (fast
 // asleep), "thaw" (it thawed: it moves), "wake" (it woke up: it moves), or null. (Asleep: no roll,
 // its turns counted down.)
-export function statusSkip(side, rnd = Math.random) {
-  if (side.status === "slp") { if ((side.sleep ?? 0) > 0) { side.sleep--; return "slp"; } side.status = null; side.sleep = 0; return "wake"; }
+// (`ab`: its ability, when its status is kept apart from its side: spar.js.)
+export function statusSkip(side, rnd = Math.random, ab = side.ab) {
+  // (Early Bird: its sleep counted down twice as fast, as the games'.)
+  if (side.status === "slp") { if ((side.sleep ?? 0) > 0) { side.sleep -= ab === "early-bird" ? 2 : 1; if (side.sleep >= 0) return "slp"; } side.status = null; side.sleep = 0; return "wake"; }
   if (side.status === "frz") { if (rnd() < 0.2) { side.status = null; return "thaw"; } return "frz"; }
   if (side.status === "par" && rnd() < 0.25) return "par";
   return null;
@@ -773,19 +819,110 @@ export function statusSkip(side, rnd = Math.random) {
 // Touched (a contact move that lands): Static, Flame Body, Poison Point give the attacker a status
 // three times in ten, as the games'. The status it gave, or null.
 export const CONTACT_STATUS = { static: "par", "flame-body": "brn", "poison-point": "psn" };
-export function contactStatus(def, att, move, landed, attTypes = [], rnd = Math.random) {
+export function contactStatus(def, att, move, landed, attTypes = [], rnd = Math.random, weather = null) {
   const what = CONTACT_STATUS[def.ab];
-  if (!what || !landed || !flag(move, "c")) return null;
-  if (rnd() >= 0.3 || !canStatus(att, what, attTypes)) return null;
+  if (!what || !landed || !contact(att, move)) return null;
+  if (rnd() >= 0.3 || !canStatus(att, what, attTypes, null, { weather })) return null;
   att.status = what;
   return what;
+}
+// Abilities that can't be taken or changed (Mummy, Wandering Spirit: as the games' "cannot be
+// suppressed or copied" ones the mod has).
+const FIXED_ABILITIES = new Set(["multitype", "comatose", "schooling", "stance-change", "zen-mode", "shields-down", "disguise", "rks-system", "battle-bond", "power-construct", "ice-face", "gulp-missile", "zero-to-hero", "commander", "tera-shift", "as-one-glastrier", "as-one-spectrier"]);
+// A hit landed (`o.landed`), its move touching the other or not (contact): what the two's abilities
+// do then, as the games' (Gen 9), the rest of the attacker's cost in selfHurt.
+// The target's, on the one that hit it: touched, Static, Flame Body, Poison Point a status 3 in 10,
+// Effect Spore 3 in 10 asleep, paralysed or poisoned (11, 10, 9 in 100; a Grass type and Overcoat
+// spared, a powder's), Cute Charm 3 in 10 infatuated (the two of opposite genders; Oblivious, Aroma
+// Veil spared), Mummy and Lingering Aroma give it theirs, Wandering Spirit swaps the two, Perish
+// Body both faint in three rounds (`perish`); any hit, Cursed Body 3 in 10 that move disabled for
+// four rounds (`disabled`; Aroma Veil spared), Spicy Spray burns it; a physical one, Toxic Debris
+// leaves its side poison on the ground (`debris`: the caller's hazard). These from the target still
+// up, the status ones (`o.defDown`: it fainted).
+// The attacker's, on the target still up (Shield Dust spared): Poison Touch, touching it, 3 in 10
+// poisoned; Toxic Chain, any hit, 3 in 10. Poison Puppeteer: one it poisons is confused too.
+// `o`: { landed, defDown, attTypes, defTypes, weather, rnd, attSt, defSt (who holds each one's
+// status: the side itself unless kept apart, spar.js) }. Each status set on its holder ("slp" with
+// its turns). → { said: { att, def }, attStatus, defStatus, defCnf, infatuated, perish, disabled,
+// debris, swapped } (what happened, for the words).
+export function onContact(att, def, move, o = {}) {
+  const out = { said: { att: [], def: [] }, attStatus: null, defStatus: null, defCnf: false, infatuated: false, perish: false, disabled: null, debris: false, swapped: false };
+  if (!o.landed) return out;
+  const rnd = o.rnd ?? Math.random, attSt = o.attSt ?? att, defSt = o.defSt ?? def, touched = contact(att, move);
+  const give = (h, side, what, types, by) => {
+    if (!canStatus({ ...side, status: h.status ?? null }, what, types, null, { weather: o.weather, by })) return false;
+    h.status = what; if (what === "slp") h.sleep = sleepTurns(rnd);
+    return true;
+  };
+  if (touched && !o.defDown) {
+    if (CONTACT_STATUS[def.ab] && rnd() < 0.3 && give(attSt, att, CONTACT_STATUS[def.ab], o.attTypes ?? [])) { out.attStatus = attSt.status; out.said.def.push(def.ab); }
+    if (def.ab === "effect-spore" && !attSt.status && !(o.attTypes ?? []).includes("grass") && att.ab !== "overcoat") {
+      const x = rnd(), what = x < 0.11 ? "slp" : x < 0.21 ? "par" : x < 0.3 ? "psn" : null;
+      if (what && give(attSt, att, what, o.attTypes ?? [])) { out.attStatus = what; out.said.def.push("effect-spore"); }
+    }
+    if (def.ab === "cute-charm" && att.gender && def.gender && att.gender !== def.gender && !att.infatuated && att.ab !== "oblivious" && att.ab !== "aroma-veil" && rnd() < 0.3) {
+      att.infatuated = true; out.infatuated = true; out.said.def.push("cute-charm");
+    }
+  }
+  if (touched) {
+    if ((def.ab === "mummy" || def.ab === "lingering-aroma") && att.ab !== def.ab && !FIXED_ABILITIES.has(att.ab)) { att.ab = def.ab; out.said.def.push(def.ab); }
+    else if (def.ab === "wandering-spirit" && !FIXED_ABILITIES.has(att.ab) && att.ab !== "wandering-spirit") {
+      out.said.def.push("wandering-spirit"); [att.ab, def.ab] = [def.ab, att.ab]; out.swapped = true;
+    }
+    if (def.ab === "perish-body" && !att.perish) {
+      att.perish = 3; if (!def.perish && !o.defDown) def.perish = 3;
+      out.perish = true; out.said.def.push("perish-body");
+    }
+  }
+  if (def.ab === "cursed-body" && !att.disabled && att.ab !== "aroma-veil" && move.name !== "Struggle" && rnd() < 0.3) {
+    att.disabled = { move: move.base ?? move.name, left: 4 }; out.disabled = att.disabled.move; out.said.def.push("cursed-body");
+  }
+  if (def.ab === "spicy-spray" && give(attSt, att, "brn", o.attTypes ?? [])) { out.attStatus = "brn"; out.said.def.push("spicy-spray"); }
+  if (def.ab === "toxic-debris" && move.physical) { out.debris = true; out.said.def.push("toxic-debris"); }
+  if (!o.defDown && !shielded(def) && ((att.ab === "poison-touch" && touched) || att.ab === "toxic-chain") && rnd() < 0.3 && give(defSt, def, "psn", o.defTypes ?? [], att)) {
+    out.defStatus = "psn"; out.said.att.push(att.ab);
+    if (puppet(att, def, "psn", rnd)) out.defCnf = true;
+  }
+  return out;
+}
+// Poison Puppeteer: the other poisoned by it (a move, an ability) is confused too. True if so.
+export function puppet(att, def, what, rnd = Math.random) {
+  if (att?.ab !== "poison-puppeteer" || what !== "psn" || !canStatus(def, "cnf")) return false;
+  def.confused = confuseTurns(rnd);
+  return true;
+}
+// Infatuated (Cute Charm), its move lost one time in two while these two face each other. True: lost.
+export const loveSkip = (side, rnd = Math.random) => !!side.infatuated && rnd() < 0.5;
+// A draining move (Giga Drain) on Liquid Ooze: what it'd heal hurts its user instead (Magic Guard:
+// nothing). × on the share it drains: 1, −1, or 0.
+export const drainSign = (att, def) => (def?.ab === "liquid-ooze" ? (att?.ab === "magic-guard" ? 0 : -1) : 1);
+// Toxic Debris' poison on the ground, one coming in on that side (`types` its own): "psn" (poisoned),
+// "absorb" (a Poison type, grounded: gone), or null (it flies, floats, or can't be poisoned).
+export function debrisIn(side, types = []) {
+  if (types.includes("flying") || side.ab === "levitate" || (side.item === "air-balloon" && !side.used)) return null;
+  if (types.includes("poison")) return "absorb";
+  return canStatus(side, "psn", types) ? "psn" : null;
+}
+// What another may count as its status: Comatose asleep (Hex, Dream Eater, Wake-Up Slap, Bad Dreams).
+export const seenStatus = (side, status = side?.status) => status ?? (side?.ab === "comatose" ? "slp" : null);
+// The round's end, before its burn or poison: Shed Skin (1 in 3), Hydration (in rain) cure its
+// status (`st`: its holder); Cursed Body's disable a round less; Perish Body's count down (0: it
+// faints). → { said: [keys], cured (the status gone), perished }.
+export function roundEnd(side, weather = null, rnd = Math.random, st = side) {
+  const out = { said: [], cured: null, perished: false };
+  if (st.status && ((side.ab === "hydration" && RAINY.has(weather)) || (side.ab === "shed-skin" && rnd() < 1 / 3))) {
+    out.cured = st.status; st.status = null; st.sleep = 0; out.said.push(side.ab);
+  }
+  if (side.disabled && --side.disabled.left <= 0) side.disabled = null;
+  if (side.perish && --side.perish <= 0) { side.perish = 0; out.perished = true; }
+  return out;
 }
 export const SKIP_SAY = { frz: "Frozen solid!", par: "Fully paralyzed!", slp: "Fast asleep!", thaw: "It thawed out!", wake: "It woke up!" };
 // The end of an exchange: its burn or poison (Poison Heal: an eighth back instead; Heatproof: a
 // burn's halved; Magic Guard: none), as a health change (negative: hurt) and its words.
 // Bad Dreams (Darkrai): the other asleep loses an eighth of its health at the round's end, as the
 // games (Magic Guard: none; it can knock it out). → the share it loses, 0 for none.
-export const badDreams = (holder, other) => (holder?.ab === "bad-dreams" && other?.status === "slp" && other?.ab !== "magic-guard" ? 1 / 8 : 0);
+export const badDreams = (holder, other) => (holder?.ab === "bad-dreams" && seenStatus(other) === "slp" && other?.ab !== "magic-guard" ? 1 / 8 : 0); // (Comatose: asleep to it)
 export function statusEnd(side) {
   if (side.ab === "magic-guard") return { delta: 0, word: "" };
   if (side.status === "psn") return side.ab === "poison-heal" ? { delta: 1 / 8, word: "Poison Heal" } : { delta: -1 / 8, word: "Hurt by poison!" };
@@ -793,9 +930,9 @@ export function statusEnd(side) {
   return { delta: 0, word: "" };
 }
 // A Flame Orb or Toxic Orb: it burns or poisons its holder at an exchange's end, if it can be.
-export function orbStatus(side, types = []) {
+export function orbStatus(side, types = [], weather = null) {
   const what = side.item === "flame-orb" ? "brn" : side.item === "toxic-orb" ? "psn" : null;
-  return what && canStatus(side, what, types) ? what : null;
+  return what && canStatus(side, what, types, null, { weather }) ? what : null;
 }
 // Sucker Punch: it fails unless the other is about to attack (it moved already, or uses a setup move,
 // an item, a switch), as the games'. `other`: the other's move this turn; `otherFirst`: it moved first.
@@ -828,10 +965,10 @@ export function afterHit(att, def, move, r, type = move.type, rnd = Math.random)
   if (def.item === "weakness-policy" && !def.used && !r.fainted && (r.eff ?? 1) > 1) { def.used = true; raise(def, "atk", 2, [], "", att, said.att); raise(def, "spa", 2, said.def, "weakness-policy", att, said.att); }
   // (Not on one risen to its type's own, 1 in 8: a gift, drawn as Close Combat or Draco Meteor
   // but struck as the move it rose from, physical or special: no cost of theirs.)
-  const own = !move.risen && SELF_STAGES[move.name];
+  const own = !move.risen && !(sheerDrops(att, move) && SELF_STAGES[move.name]?.[1].every(([, n]) => n > 0)) && SELF_STAGES[move.name]; // (Sheer Force: no rise of its own, Flame Charge's Speed, an added effect; Close Combat's cost all the same)
   if (own && (own[0] >= 1 || rnd() < own[0])) for (const [stat, n] of own[1]) { const x = stageBy(att, stat, n, said.stages.att, { by: "self", foe: def }); said.att.push(...x.said); said.def.push(...x.foeSaid); }
   // The attacker's Speed down by the target's (Cotton Down, Gooey, Tangling Hair).
-  if (def.ab === "cotton-down" || ((def.ab === "gooey" || def.ab === "tangling-hair") && flag(move, "c"))) {
+  if (def.ab === "cotton-down" || ((def.ab === "gooey" || def.ab === "tangling-hair") && contact(att, move))) {
     said.def.push(def.ab);
     const x = changeStages(att, [["spe", -1]], { by: "other", foe: def });
     said.stages.att.push(...x.out); said.stages.def.push(...x.foeOut); said.att.push(...x.said); said.def.push(...x.foeSaid);

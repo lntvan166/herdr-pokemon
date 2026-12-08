@@ -19,7 +19,7 @@ test("each one's ability: its slot, kept as it evolves; one saved before, one by
   const kang = new Set(Array.from({ length: 40 }, (_, i) => abilityOf({ dex: 115 }, `s${i}`))); // Kangaskhan: Early Bird, Scrappy
   assert.equal(kang.size, 2);
   assert.ok(!isHidden({ dex: 115 }, "x"));
-  assert.ok(works("levitate") && !works("cursed-body"));
+  assert.ok(works("levitate") && !works("truant"));
 });
 
 test("how one gets its ability: one of two caught, the hidden one from a raid; an egg its mother's", () => {
