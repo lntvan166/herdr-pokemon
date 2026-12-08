@@ -4651,6 +4651,9 @@ export default class PokemonHerd extends View {
           (mine ? meetStages.wild : meetStages.own).push(...(m1.stages?.b ?? []));
         }
         const so = v.abil.o, sw = v.abil.w;
+        // What a chip not of your choosing takes from a wild one being caught (its burn, its confusion,
+        // the weather, Bad Dreams, Perish Body…): never the last of it, a sliver left; a trainer's: all.
+        const spared = (loss) => (v.trainer ? loss : Math.min(loss, Math.max(0, sw.hp - 0.01)));
         // The field: what came in brought (said over the one whose ability it is), strong winds gone with
         // Delta Stream; the weather as everything reckons it (Cloud Nine: none).
         const fi = fieldIn({ wx: v.wx, terrain: v.terrain }, fieldSet, so, sw);
@@ -5041,7 +5044,7 @@ export default class PokemonHerd extends View {
             if (cf === "end") costSaid.wild.push("It snapped out of its confusion!");
             else if (cf === "hurt") {
               wildIdle = true; hurtSelf.wild = true; setupSaid.wild = "It hurt itself in its confusion!";
-              sw.hp = Math.max(0, sw.hp - selfHitOf(wildKey, v.pick.nature, v.trainer ? v.trainer.effort ?? TEAM_EFFORT : 1)); wildRecoil = { hp: sw.hp, fainted: sw.hp <= 0.001 };
+              sw.hp = Math.max(0, sw.hp - spared(selfHitOf(wildKey, v.pick.nature, v.trainer ? v.trainer.effort ?? TEAM_EFFORT : 1))); wildRecoil = { hp: sw.hp, fainted: sw.hp <= 0.001 };
               back = { hp: so.hp, dmg: 0, strong: false, eff: 1, text: "", fainted: false, setup: true }; return;
             } }
           if (loveSkip(sw)) { wildIdle = true; setupSaid.wild = "It's immobilized by love!"; back = { hp: so.hp, dmg: 0, strong: false, eff: 1, text: "", fainted: false, setup: true }; return; }
@@ -5150,24 +5153,24 @@ export default class PokemonHerd extends View {
           // Rain Dish, Ice Body, Dry Skin, Solar Power; Grassy Terrain's sixteenth (a wild one being caught: a sliver left).
           let dh = 0;
           if (re.hp) {
-            dh = re.hp < 0 && k === "wild" && !v.trainer ? -Math.min(-re.hp, Math.max(0, side.hp - 0.01)) : re.hp;
+            dh = re.hp < 0 && k === "wild" ? -spared(-re.hp) : re.hp;
             side.hp = clamp(side.hp + dh, 0, 1);
             if (re.sand) costSaid[k].push("Buffeted by the sandstorm!");
             if (re.grassy) costSaid[k].push("Grassy Terrain! Healed!");
             if (side.hp <= 0.001) return dh;
           }
           if (!re.perished) return dh;
-          const x = k === "wild" && !v.trainer ? Math.max(0, side.hp - 0.01) : side.hp;
+          const x = k === "wild" ? spared(side.hp) : side.hp;
           side.hp -= x; costSaid[k].push("Its perish count fell to 0!");
           return dh - x;
         };
         endO += ends(so, ownUp, O, "own"); endW += ends(sw, wildUp, W, "wild");
         if (ownUp && so.hp > 0.001) { const e = statusEnd(so); if (e.delta) { endO += e.delta; so.hp = clamp(so.hp + e.delta, 0, 1); costSaid.own.push(e.word); } const o = orbStatus(so, ownTypesSt, weather, terrain); if (o) { so.status = orbO = o; costSaid.own.push(STATUS_SAY[o]); } }
-        if (wildUp && sw.hp > 0.001) { const e = statusEnd(sw); if (e.delta) { endW += e.delta; sw.hp = clamp(sw.hp + e.delta, 0, 1); costSaid.wild.push(e.word); } const o = orbStatus(sw, wildTypesSt, weather, terrain); if (o) { sw.status = orbW = o; costSaid.wild.push(STATUS_SAY[o]); } }
+        if (wildUp && sw.hp > 0.001) { const e = statusEnd(sw); if (e.delta < 0) e.delta = -spared(-e.delta); if (e.delta) { endW += e.delta; sw.hp = clamp(sw.hp + e.delta, 0, 1); costSaid.wild.push(e.word); } const o = orbStatus(sw, wildTypesSt, weather, terrain); if (o) { sw.status = orbW = o; costSaid.wild.push(STATUS_SAY[o]); } }
         // Bad Dreams (Darkrai): the other asleep an eighth down as the exchange ends (it can faint of it, as the games).
         if (ownUp && wildUp && so.hp > 0.001 && sw.hp > 0.001) {
           // (A wild one, to be caught: it leaves it a sliver, as a blow does; a trainer's: as the games.)
-          const bw0 = badDreams(so, sw), bw = bw0 && !v.trainer ? Math.min(bw0, Math.max(0, sw.hp - 0.01)) : bw0;
+          const bw0 = badDreams(so, sw), bw = bw0 && spared(bw0);
           if (bw0) { endW -= bw; sw.hp = clamp(sw.hp - bw, 0, 1); costSaid.wild.push("Bad Dreams!"); }
           const bo = badDreams(sw, so); if (bo) { endO -= bo; so.hp = clamp(so.hp - bo, 0, 1); costSaid.own.push("Bad Dreams!"); }
         }

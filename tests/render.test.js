@@ -2805,6 +2805,40 @@ test("a wild fight: Bad Dreams never knocks out a wild one, it leaves a sliver",
   assert.ok(0.06 + (fx.left?.wild ?? 0) >= 0.0099, `a sliver left (${0.06 + (fx.left?.wild ?? 0)})`);
 });
 
+// A wild one being caught never faints of its burn or poison as the exchange ends, nor of its own
+// confusion (Spicy Spray's burn, Poison Touch's, Poison Puppeteer's confusion): a sliver left, as any chip.
+const sliverFight = (pick, abil) => {
+  seed();
+  setPanes({ ...H.store.get(ids.MOD).panes, p1: { dex: 121, jobs: 1, mega: "off", moves: ["Recover"], abil: 0 } });
+  const st = view({ rows: 1, scale: 0.75 });
+  st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+  const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+  const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+  st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+  st.tick(cx);
+  const now = Date.now();
+  st.visitor = { id: `sl${Math.random()}`, pick: { dex: 143, abil: 0, moves: ["Amnesia"], ...pick } /* (no recoil of its own) */, dir: "l", row: 0, from: 800, to: -40, start: now - 2000, dur: 60000, x: 800, purse: 0, gift: "none", giftAt: now - 9000, ...(abil ? { abil } : {}) };
+  Object.assign(st.mons.t1, { x: 760, moving: false, react: null, restUntil: 0, battleUntil: 0, sparNotes: [], hp: 1, hpAt: Date.now() });
+  st.dropAt = { addr: "t1", dizzy: false };
+  st.tick(cx);
+  return st.visitor;
+};
+test("a wild fight: a wild one being caught never faints of its burn, poison or confusion; a sliver left", () => {
+  for (const status of ["brn", "psn", "tox"]) {
+    const v = sliverFight({ hp: 0.02, status });
+    assert.ok(v.fight, status);
+    assert.ok(v.abil.w.hp >= 0.0099, `${status}: a sliver left (${v.abil.w.hp})`);
+    assert.ok(!v.fight.hit?.fainted && !v.fight.fainted, `${status}: not fainted`);
+  }
+  const stage0 = () => ({ atk: 0, def: 0, spa: 0, spd: 0, spe: 0 });
+  const realRandom = Math.random; Math.random = () => 0.05; // (its confusion: it hurts itself)
+  try {
+    const v = sliverFight({ hp: 0.02 }, { own: "t1", idx: -1, o: { ab: "", hp: 1, st: stage0(), item: "" }, w: { ab: "", hp: 0.02, st: stage0(), item: "", confused: 4 } });
+    assert.ok(v.fight?.wildNote?.text?.includes("confusion"), `hurt itself (${JSON.stringify(v.fight?.wildNote)})`);
+    assert.ok(v.abil.w.hp >= 0.0099, `confusion: a sliver left (${v.abil.w.hp})`);
+  } finally { Math.random = realRandom; }
+});
+
 // A type that changes as it moves (the Legend Plate's Judgment, Protean): the exchange is reckoned
 // first and played after, so its tag shows the type it was till its own move sets off, then the
 // new one (not the new one from the start, under the other's blow before it).
