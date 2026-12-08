@@ -2968,3 +2968,23 @@ test("a wild fight: Mold Breaker through Levitate, Neutralizing Gas, Truant", ()
     assert.equal(tr.abil.w.loaf, true);
   } finally { Math.random = realRandom; }
 });
+
+// Batch 4 of the abilities in a wild fight (abilities.js fieldIn, weatherIn): a wild Pelipper's Drizzle
+// rain for the battle (said over it), yours' Electric Surge's terrain, Cloud Nine's no weather.
+test("a wild fight: Drizzle's rain, Electric Surge's terrain, kept on the encounter a turn less each exchange", () => {
+  const realRandom = Math.random; let sd = 5150;
+  Math.random = () => ((sd = (Math.imul(sd ^ (sd >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  try {
+    const dz = wildWith({ dex: 143, abil: 0, moves: ["Swords Dance"] }, { dex: 279, abil: 1 });
+    assert.equal(dz.abil.w.ab, "drizzle");
+    assert.deepEqual(dz.wx, { id: "rain", left: 4 });
+    assert.ok(dz.fight?.entry?.text.includes("It started to rain!"), dz.fight?.entry?.text);
+    const es = wildWith({ dex: 785, abil: 0, moves: ["Thunderbolt"] }, { dex: 16, abil: 0, hp: 1 });
+    assert.equal(es.abil.o.ab, "electric-surge");
+    assert.deepEqual(es.terrain, { id: "electric", left: 4 });
+    // Psyduck's Cloud Nine against a Pelipper's Drizzle: the rain set, but none to the fight (Rain Dish heals nothing).
+    const c9 = wildWith({ dex: 54, abil: 1, moves: ["Swords Dance"] }, { dex: 279, abil: 1, hp: 0.5 });
+    assert.equal(c9.abil.o.ab, "cloud-nine");
+    assert.equal(c9.wx?.id, "rain");
+  } finally { Math.random = realRandom; }
+});
