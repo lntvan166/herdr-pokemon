@@ -13,10 +13,10 @@
 // needs what the mod has none of (status, switching mid-battle, held items in battle, terrain)
 // does nothing here (`works`).
 import { SELF_STAGES as GEN_SELF, RECOIL as GEN_RECOIL } from "./move-stages.js";
-import { SIG_SELF, SIG_RECOIL } from "./sig-moves.js";
+import { SIG_SELF, SIG_RECOIL, SIG_DRAIN } from "./sig-moves.js";
 const SELF_STAGES = { ...GEN_SELF, ...SIG_SELF }, RECOIL = { ...GEN_RECOIL, ...SIG_RECOIL }; // (and the newer signature moves')
 import { MEGA_ABILITIES, FORM_ABILITIES } from "./mega-abilities.js";
-import { FIXED_MOVES, WEIGHT } from "./more-moves.js";
+import { FIXED_MOVES, WEIGHT, MULTI_POWER } from "./more-moves.js";
 import { validGender } from "./gender.js";
 import { SPECIES_ABILITIES, ABILITY_KEYS, ABILITY_NAMES, ABILITY_TEXTS, MOVE_FLAGS } from "./ability-data.js";
 
@@ -47,7 +47,10 @@ export function abilityOf(pick, slotKey = "") {
 export const megaAbility = (key) => MEGA_ABILITIES[key] ?? null;
 // (Legends: Z-A's Mega abilities, not in PokeAPI's list: their names and words here.)
 const ZA_NAMES = { "mega-sol": "Mega Sol", dragonize: "Dragonize", "piercing-drill": "Piercing Drill", eelevate: "Eelevate", "spicy-spray": "Spicy Spray" };
-const ZA_TEXTS = { "spicy-spray": "If the Pokémon is hit by an attack, the attacker is burned." };
+const ZA_TEXTS = { "spicy-spray": "If the Pokémon is hit by an attack, the attacker is burned.",
+  dragonize: "Normal-type moves become Dragon-type moves. The power of those moves is boosted a little.",
+  "piercing-drill": "When the Pokémon uses a contact move on a target that is protecting itself, the move goes through the protection, dealing a quarter of its damage.",
+  eelevate: "By floating in the air, the Pokémon receives full immunity to all Ground-type moves." }; // (my words for the Z-A and Champions Megas' texts; Eelevate as Levitate, Champions')
 export const abilityName = (key) => ABILITY_NAMES[INDEX.get(key)] ?? ZA_NAMES[key] ?? "";
 export const abilityText = (key) => ABILITY_TEXTS[INDEX.get(key)] ?? ZA_TEXTS[key] ?? "";
 export const isHidden = (pick, slotKey = "") => abilSlot(pick, slotKey) === 2;
@@ -75,6 +78,98 @@ export function eggAbil(babyDex, motherSlot, rnd = Math.random) {
 }
 
 // ---- in battle -------------------------------------------------------------------------------
+// The games' priority: +1 Quick Attack, Mach Punch, Aqua Jet…; +2 Extreme Speed (first even before
+// those). (Grassy Glide: only in Grassy Terrain, which there isn't here.)
+export const PRIORITY = { "Ice Shard": 1, "Sucker Punch": 1, "Quick Attack": 1, "Mach Punch": 1, "Bullet Punch": 1, "Aqua Jet": 1, "Shadow Sneak": 1,
+  "Vacuum Wave": 1, "Accelerock": 1, "Water Shuriken": 1, "Thunderclap": 1, "Extreme Speed": 2, // (first whatever the Speed)
+  "Fake Out": 3, "First Impression": 2, // (moves.js ODD: only on its first turn out, abilities.js moveFails)
+  "Protect": 4, "Detect": 4, "Counter": -5, "Mirror Coat": -5, // (abilities.js UTILITY, COUNTER: first to shield, last to return a blow)
+  "Vital Throw": -1, "Beak Blast": -3, "Focus Punch": -3, "Avalanche": -4, "Revenge": -4, "Circle Throw": -6, "Dragon Tail": -6 }; // (last whatever the Speed)
+// ---- Power, priority and abilities set aside (Mold Breaker, Neutralizing Gas), as the games' (Gen 9) ----
+// Its move's priority as its ability makes it: Prankster a status move +1, Gale Wings a Flying move +1
+// at full health, Triage a healing one +3 (Recover, Rest and the like; a draining move). `hp`: its
+// health now (else the side's).
+const HEALS = (name) => !!UTILITY[name]?.heal || !!UTILITY[name]?.rest || !!DRAIN[name];
+export function priorityOf(side, move, hp = side?.hp ?? 1) {
+  const p = PRIORITY[move?.name] ?? 0;
+  if (!move?.name) return p;
+  if (side?.ab === "prankster" && move.status) return p + 1;
+  if (side?.ab === "gale-wings" && move.type === "flying" && !move.status && hp >= 0.999) return p + 1;
+  if (side?.ab === "triage" && HEALS(move.name)) return p + 3;
+  return p;
+}
+// Within its priority (a half step, never past the next): Quick Claw one time in five, Quick Draw a
+// damaging move three in ten, first; Stall, and Mycelium Might's status moves, last. Rolls only for
+// one that has it.
+export function quickOf(side, move, rnd = Math.random) {
+  const q = quickClaw(side, rnd);
+  if (q) return q;
+  if (side?.ab === "quick-draw" && move && !move.status && rnd() < 0.3) return 0.5;
+  if (side?.ab === "stall" || (side?.ab === "mycelium-might" && move?.status)) return -0.5;
+  return 0;
+}
+// Prankster: its status move given (a status: Thunder Wave, Will-O-Wisp) does nothing to a Dark type.
+export const pranksterFails = (att, move, defTypes = []) => att?.ab === "prankster" && !!move?.status && !!move.inflict && defTypes.includes("dark");
+// Queenly Majesty, Dazzling, Armor Tail: a move of the other's with priority (`pr`, priorityOf) above
+// 0 aimed at it (a blow, a status) fails. Its key, or "".
+const MAJESTY = new Set(["queenly-majesty", "dazzling", "armor-tail"]);
+export const majestyStops = (def, att, move, pr = priorityOf(att, move)) => (MAJESTY.has(def?.ab) && pr > 0 && !!move && !(move.status && !move.inflict) ? def.ab : "");
+// Mold Breaker, Turboblaze, Teravolt (any move of its), Mycelium Might (its status moves): the
+// target's ability, while its move goes, as none, if it's one that can be (the games' "breakable":
+// Levitate, Sturdy, Multiscale, Wonder Guard, the absorbers, Shield Dust, Inner Focus, Clear Body…;
+// never Full Metal Body, Shadow Shield, Prism Armor, nor one that answers a hit: Rough Skin, Static,
+// Justified).
+const MOLD = new Set(["mold-breaker", "turboblaze", "teravolt"]);
+export const BREAKABLE = new Set(["aroma-veil", "battle-armor", "big-pecks", "bulletproof", "clear-body", "contrary", "damp", "dazzling", "disguise", "dry-skin",
+  "filter", "flash-fire", "flower-gift", "flower-veil", "fluffy", "friend-guard", "fur-coat", "good-as-gold", "grass-pelt", "heatproof", "heavy-metal", "hyper-cutter",
+  "ice-face", "ice-scales", "illuminate", "immunity", "inner-focus", "insomnia", "keen-eye", "leaf-guard", "levitate", "light-metal", "lightning-rod", "limber",
+  "magic-bounce", "magma-armor", "marvel-scale", "minds-eye", "mirror-armor", "motor-drive", "multiscale", "oblivious", "overcoat", "own-tempo", "pastel-veil",
+  "punk-rock", "purifying-salt", "queenly-majesty", "armor-tail", "sand-veil", "sap-sipper", "shell-armor", "shield-dust", "simple", "snow-cloak", "solid-rock",
+  "soundproof", "sticky-hold", "storm-drain", "sturdy", "suction-cups", "sweet-veil", "tangled-feet", "telepathy", "thermal-exchange", "thick-fat", "unaware",
+  "vital-spirit", "volt-absorb", "water-absorb", "water-bubble", "water-veil", "well-baked-body", "white-smoke", "wind-rider", "wonder-guard", "wonder-skin",
+  "earth-eater", "tera-shell", "eelevate"]);
+export const breaks = (att, move) => MOLD.has(att?.ab) || (att?.ab === "mycelium-might" && !!move?.status);
+// Its move under way: the target's ability set aside (as above); → a function that puts it back.
+export function moldOff(att, def, move) {
+  if (!def || !breaks(att, move) || !BREAKABLE.has(def.ab)) return () => {};
+  const was = def.ab;
+  def.ab = "";
+  return () => { if (def.ab === "") def.ab = was; };
+}
+// Its weight now (hectograms): Heavy Metal ×2, Light Metal ×½ (Low Kick, Heavy Slam). `key`: its fighter key.
+export const weightNow = (side, key) => { const w = weightOf(key); return side?.ab === "heavy-metal" ? w * 2 : side?.ab === "light-metal" ? Math.max(1, Math.floor(w / 2)) : w; };
+// Slow Start: its first five turns out (`turns`, counted as each starts), its Attack and Speed halved.
+export const slowNow = (side) => side?.ab === "slow-start" && (side.turns ?? 1) <= 5;
+// Truant: every other turn it loafs (its turn lost), the first one in it moves. Called as it's about
+// to move (asleep, frozen: not reached). True: loafing.
+export function loafs(side) {
+  if (side?.ab !== "truant") return false;
+  if (side.loaf) { side.loaf = false; return true; }
+  side.loaf = true;
+  return false;
+}
+// The moves of 2 to 5 hits (more-moves.js MULTI_POWER: about 3 of them, all together): Skill Link 5.
+const TWO_TO_FIVE = new Set(["Double Slap", "Comet Punch", "Fury Attack", "Pin Missile", "Spike Cannon", "Barrage", "Fury Swipes", "Bone Rush", "Arm Thrust", "Bullet Seed", "Icicle Spear", "Rock Blast", "Tail Slap", "Water Shuriken", "Scale Shot"]);
+// Parental Bond: a damaging move of one hit strikes twice, the second at a quarter (not a multi-hit
+// one, fixed damage, a self-KO or a two-turn move).
+export const bonds = (att, move) => att?.ab === "parental-bond" && !!move && !move.status && !MULTI_POWER[move.name] && !FIXED_MOVES[move.name] && !SELF_KO.has(move.name) && !CHARGE[move.name];
+// The chance of a move's added effect (a status, a flinch, a drop, confusion, its own rise by
+// chance): Serene Grace twice it; Parental Bond's two blows each roll it.
+export function effectChance(att, move, c) {
+  let x = att?.ab === "serene-grace" ? Math.min(1, c * 2) : c;
+  if (bonds(att, move)) x = 1 - (1 - x) ** 2;
+  return x;
+}
+// Stench: a damaging move of its with no flinch of its own, 1 in 10 a flinch (Serene Grace: 2).
+export const stenchChance = (att, move, own = null) => (att?.ab === "stench" && !move?.status && own !== "flinch" ? effectChance(att, move, 0.1) : 0);
+// Abilities said as it comes in (the games' banners): Mold Breaker, Neutralizing Gas, the auras, the Ruins, Slow Start.
+const ANNOUNCED = new Set(["mold-breaker", "turboblaze", "teravolt", "fairy-aura", "dark-aura", "aura-break", "tablets-of-ruin", "sword-of-ruin", "vessel-of-ruin", "beads-of-ruin", "slow-start"]);
+// Trace: not these (the games' "can't be traced").
+const NO_TRACE = new Set(["trace", "neutralizing-gas", "imposter", "illusion", "receiver", "power-of-alchemy", "flower-gift", "forecast", "hunger-switch", "protosynthesis", "quark-drive", "poison-puppeteer", "embody-aspect-teal", "embody-aspect-hearthflame", "embody-aspect-wellspring", "embody-aspect-cornerstone"]);
+// Bulletproof: the ball and bomb moves.
+export const BALL = new Set(["Shadow Ball", "Sludge Bomb", "Energy Ball", "Focus Blast", "Aura Sphere", "Seed Bomb", "Weather Ball", "Electro Ball", "Gyro Ball", "Pyro Ball", "Bullet Seed", "Rock Blast", "Zap Cannon", "Octazooka", "Mist Ball", "Egg Bomb", "Barrage", "Magnet Bomb", "Mud Bomb", "Acid Spray", "Beak Blast", "Pollen Puff", "Syrup Bomb", "Ice Ball", "Searing Shot"]);
+// Draining moves: the share of what it dealt it heals (moves.js pickMove prefers them low; Triage +3).
+export const DRAIN = { "Giga Drain": 0.5, "Drain Punch": 0.5, "Draining Kiss": 0.75, "Oblivion Wing": 0.75, "Dream Eater": 0.5, ...SIG_DRAIN };
 const flag = (move, f) => (MOVE_FLAGS[move?.name] ?? "").includes(f);
 // Its move touches the other (the contact flag): Long Reach's never do (no Rocky Helmet, Static,
 // Rough Skin… on it), as the games'.
@@ -87,7 +182,7 @@ const PINCH = { blaze: "fire", torrent: "water", overgrow: "grass", swarm: "bug"
 // Immune to a type (and what it gets from it: a quarter of its health back, a stage up, or its fire
 // moves powered up).
 const IMMUNE = {
-  levitate: { type: "ground" }, "earth-eater": { type: "ground", heal: 0.25 },
+  levitate: { type: "ground" }, eelevate: { type: "ground" }, "earth-eater": { type: "ground", heal: 0.25 },
   "flash-fire": { type: "fire", fire: true }, "well-baked-body": { type: "fire", stage: ["def", 2] },
   "water-absorb": { type: "water", heal: 0.25 }, "dry-skin": { type: "water", heal: 0.25 }, "storm-drain": { type: "water", stage: ["spa", 1] },
   "volt-absorb": { type: "electric", heal: 0.25 }, "lightning-rod": { type: "electric", stage: ["spa", 1] }, "motor-drive": { type: "electric", stage: ["spe", 1] },
@@ -122,6 +217,11 @@ export const WORKS = new Set([
   "early-bird", "leaf-guard", "cute-charm", "aroma-veil", "shield-dust", "effect-spore", "poison-touch", "toxic-chain", "poison-puppeteer",
   "toxic-boost", "flare-boost", "merciless", "corrosion", "magic-bounce", "good-as-gold", "cursed-body", "rough-skin", "iron-barbs",
   "aftermath", "innards-out", "liquid-ooze", "long-reach", "mummy", "lingering-aroma", "wandering-spirit", "perish-body", "spicy-spray", "toxic-debris",
+  // Power, priority, abilities set aside (onHit, priorityOf, quickOf, moldOff, meet).
+  "analytic", "stakeout", "normalize", "liquid-voice", "dragonize", "skill-link", "parental-bond", "rivalry", "heavy-metal", "light-metal", "bulletproof",
+  "tera-shell", "steely-spirit", "neuroforce", "fairy-aura", "dark-aura", "aura-break", "tablets-of-ruin", "sword-of-ruin", "vessel-of-ruin", "beads-of-ruin",
+  "serene-grace", "stench", "color-change", "trace", "mold-breaker", "turboblaze", "teravolt", "neutralizing-gas", "mycelium-might", "prankster", "gale-wings",
+  "triage", "stall", "quick-draw", "slow-start", "truant", "queenly-majesty", "dazzling", "armor-tail", "unseen-fist", "piercing-drill",
 ]);
 export const works = (key) => WORKS.has(key);
 
@@ -167,7 +267,8 @@ export const BATTLE_ITEMS = {
 };
 export const CHOICE = new Set(["choice-band", "choice-specs", "choice-scarf"]);
 // What's said of an ability or an item by its key (an item's words in a battle: "Life Orb").
-export const sayName = (key) => /^(protean|libero):/.test(key) ? `${abilityName(key.split(":")[0])}: ${key.split(":")[1][0].toUpperCase()}${key.split(":")[1].slice(1)}` : abilityName(key) || BATTLE_ITEMS[key] || (key === "leftovers" ? "Leftovers" : key === "drain" ? "Health drained!" : "");
+// ("protean:grass", "color-change:fire" → "Protean: Grass"; "trace:levitate" → "Trace: Levitate".)
+export const sayName = (key) => /^(protean|libero|color-change):/.test(key) ? `${abilityName(key.split(":")[0])}: ${key.split(":")[1][0].toUpperCase()}${key.split(":")[1].slice(1)}` : /^trace:/.test(key) ? `Trace: ${abilityName(key.slice(6))}` : abilityName(key) || BATTLE_ITEMS[key] || (key === "leftovers" ? "Leftovers" : key === "drain" ? "Health drained!" : "");
 // Quick Claw: one time in five it moves first among moves as quick (a step of priority, half).
 export const quickClaw = (side, rnd = Math.random) => (side.item === "quick-claw" && rnd() < 0.2 ? 0.5 : 0);
 // Leftovers: a sixteenth of its health back at the end of each exchange.
@@ -261,6 +362,7 @@ export function meet(a, b, only = null) {
     if (y.ab === "rattled") raise(y, "spe", 1, sy, "rattled", x, sx);
   };
   const comeIn = (x, y, sx, sy) => {
+    if (ANNOUNCED.has(x.ab)) sx.push(x.ab);
     if (x.ab === "download" && y.dfs) {
       const d = y.dfs[0] * stageMul(y.st.def), sd = y.dfs[1] * stageMul(y.st.spd);
       raise(x, d < sd ? "atk" : "spa", 1, sx, "download", y, sy);
@@ -273,6 +375,19 @@ export function meet(a, b, only = null) {
       add(sy, r.said); add(sx, r.foeSaid);
     }
   };
+  // Neutralizing Gas: while it's in, the other's ability is none (`gassed`: its own, back once the gas
+  // is gone; never one that can't be set aside: Multitype, Comatose…). First of all, as the games'.
+  for (const [x, y] of [[a, b], [b, a]]) if (x.gassed !== undefined && y.ab !== "neutralizing-gas") { x.ab = x.gassed; delete x.gassed; }
+  for (const [x, y, sx, k] of [[a, b, said.a, "a"], [b, a, said.b, "b"]]) {
+    if (x.ab !== "neutralizing-gas" || y.gassed !== undefined || y.ab === "neutralizing-gas" || FIXED_ABILITIES.has(y.ab)) continue;
+    if (only !== (k === "a" ? "b" : "a")) sx.push("neutralizing-gas");
+    y.gassed = y.ab; y.ab = "";
+  }
+  // Trace: as it comes in, it takes the other's ability ("Trace: Levitate"), then that works as one
+  // coming in (an Intimidate traced, at once).
+  const trace = (x, y, sx) => { if (x.ab === "trace" && y.ab && !NO_TRACE.has(y.ab) && !FIXED_ABILITIES.has(y.ab)) { sx.push(`trace:${y.ab}`); x.ab = y.ab; } };
+  if (only !== "b") trace(a, b, said.a);
+  if (only !== "a") trace(b, a, said.b);
   if (only !== "b") scare(a, b, said.a, said.b);
   if (only !== "a") scare(b, a, said.b, said.a);
   if (only !== "b") comeIn(a, b, said.a, said.b);
@@ -288,6 +403,7 @@ export function meet(a, b, only = null) {
 export function megaEvolve(side, other, megaAb) {
   const said = { a: [], b: [] };
   if (!megaAb || megaAb === side.ab) return said;
+  if (side.gassed !== undefined) { side.gassed = megaAb; return said; } // (its Mega's ability, under the other's gas: none yet)
   side.ab = megaAb;
   const m = meet(side, other, "a");
   said.a.push(...(m.a.length ? m.a : [megaAb]));
@@ -298,7 +414,8 @@ export function megaEvolve(side, other, megaAb) {
 // Its Speed: its stage, its ability in the weather (×2).
 export function speedMul(side, weather) {
   return stageMul(side.st.spe) * (WEATHER_SPEED[side.ab]?.includes(weather) ? 2 : 1) * (side.item === "choice-scarf" ? 1.5 : 1)
-    * (side.ab === "quick-feet" && side.status ? 1.5 : side.status === "par" ? 0.5 : 1); // (paralysed: half; Quick Feet: ×1.5 instead)
+    * (side.ab === "quick-feet" && side.status ? 1.5 : side.status === "par" ? 0.5 : 1) // (paralysed: half; Quick Feet: ×1.5 instead)
+    * (slowNow(side) ? 0.5 : 1); // (Slow Start: half, its first five turns)
 }
 export const fastInWeather = (side, weather) => !!WEATHER_SPEED[side.ab]?.includes(weather);
 // Whether `def`'s ability makes it immune to `move` (the attacker picks another, as the games' AI
@@ -308,9 +425,13 @@ export const fastInWeather = (side, weather) => !!WEATHER_SPEED[side.ab]?.includ
 // met), or when its kind has only the one (Rotom's Levitate); its Air Balloon is in plain sight.
 // `slots`: its kind's ability slots (slotsOf).
 // A status move its ability spares it (Insomnia on Hypnosis, Soundproof on Sing) counts too.
-export function knownImmune(def, move, slots = null) {
+// `att`: the one using it (its Mold Breaker: the other's ability nothing to it; a priority move on
+// Queenly Majesty, shown, fails).
+export function knownImmune(def, move, slots = null, att = null) {
   const only = slots && new Set(slots.filter(Boolean)).size === 1;
   if (def.item === "air-balloon" && !def.used && move?.type === "ground") return true;
+  if (att && breaks(att, move) && BREAKABLE.has(def.ab)) return false;
+  if (att && (def.revealed || only) && majestyStops(def, att, move)) return true;
   return !!(def.revealed || only) && (immuneTo(def, move) || (!!move?.inflict && (!!statusMoveAt(def, move) || !canStatus({ status: null, ab: def.ab, confused: 0 }, move.inflict, [], move.name))));
 }
 // A status move (one that gives a status: Spore, Will-O-Wisp) at `def`: "bounce" (Magic Bounce: back
@@ -322,6 +443,7 @@ export function immuneTo(def, move, eff = move?.eff ?? 1) {
   if (IMMUNE[def.ab]?.type === move?.type) return true;
   if (def.ab === "wind-rider" && WIND.has(move?.name)) return true; // (Wind Rider: a wind move nothing, its Attack up)
   if (def.ab === "soundproof" && flag(move, "s")) return true; // (Soundproof: a sound move, Hyper Voice or Sing, nothing)
+  if (def.ab === "bulletproof" && BALL.has(move?.name)) return true; // (Bulletproof: a ball or bomb, nothing)
   if (def.item === "air-balloon" && !def.used && move?.type === "ground") return true; // (its balloon up)
   return def.ab === "wonder-guard" && !move?.status && eff <= 1; // (Wonder Guard: damaging moves only, never a status move)
 }
@@ -369,8 +491,12 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   let type = move.type, crit = !!move.crit, miss = !!move.miss, eff = move.eff ?? 1;
   let base = 1; // its power (the crit, STAB and weather already in move.mul when it hits)
   // A Normal move made another type (×1.2).
-  const skin = { aerilate: "flying", pixilate: "fairy", refrigerate: "ice", galvanize: "electric" }[att.ab];
+  // (Dragonize, Mega Feraligatr's, the same: Dragon. Normalize: every move of its Normal, ×1.2.
+  // Liquid Voice: its sound moves Water, no more.)
+  const skin = { aerilate: "flying", pixilate: "fairy", refrigerate: "ice", galvanize: "electric", dragonize: "dragon" }[att.ab];
   if (skin && type === "normal") { type = skin; base *= 1.2; said.att.push(att.ab); eff = how.effOf ? how.effOf(type) : eff; }
+  else if (att.ab === "normalize" && !move.fixed) { if (type !== "normal") { type = "normal"; eff = how.effOf ? how.effOf(type) : eff; } base *= 1.2; said.att.push("normalize"); }
+  else if (att.ab === "liquid-voice" && flag(move, "s") && type !== "water") { type = "water"; said.att.push("liquid-voice"); eff = how.effOf ? how.effOf(type) : eff; }
   // Accuracy: No Guard never misses (one out of reach too: `move.vanished`, Shadow Force charging);
   // Compound Eyes ×1.3 (not on one out of reach); Hustle ×0.8.
   const acc = 1 - (how.missRate ?? 0);
@@ -395,6 +521,8 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   if (miss) return { mul: 0, type, miss, crit, heal: 0, said };
   // Wind Rider: a wind move does nothing to it, and its Attack goes up.
   if (def.ab === "wind-rider" && WIND.has(move.name)) { said.def.push("wind-rider"); def.revealed = true; raise(def, "atk", 1, [], "", att, said.att); return { mul: 0, type, miss: false, crit, heal: 0, said }; }
+  // Bulletproof: a ball or bomb (Shadow Ball, Sludge Bomb) does nothing to it.
+  if (def.ab === "bulletproof" && BALL.has(move.name)) { said.def.push("bulletproof"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
   // Soundproof: a sound move (Hyper Voice, Boomburst) does nothing to it.
   if (def.ab === "soundproof" && flag(move, "s")) { said.def.push("soundproof"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
   // A one-hit KO (Fissure, Sheer Cold): Sturdy makes nothing of it, as the games'.
@@ -411,9 +539,13 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   if (def.ab === "wonder-guard" && eff <= 1) { said.def.push("wonder-guard"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
   // Air Balloon: no Ground move touches it till a hit pops it (afterHit).
   if (def.item === "air-balloon" && !def.used && type === "ground") { said.def.push("air-balloon"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
+  // Tera Shell: at full health, any damaging move on it not very effective (½), as the games'.
+  if (def.ab === "tera-shell" && def.hp >= 0.999 && eff > 0 && eff !== 0.5) { base *= 0.5 / eff; eff = 0.5; said.def.push("tera-shell"); }
   // The attacker's.
   const physical = !!move.physical;
   const atk = (k, x) => { base *= x; said.att.push(k); };
+  // Its Protect up: Unseen Fist's contact move through it, Piercing Drill's at a quarter (blockedBy).
+  if (def.protecting && contact(att, move) && (att.ab === "unseen-fist" || att.ab === "piercing-drill")) atk(att.ab, att.ab === "piercing-drill" ? 0.25 : 1);
   if (PINCH[att.ab] === type && att.hp <= 1 / 3) atk(att.ab, 1.5);
   switch (att.ab) {
     case "adaptability": if (move.stab) atk("adaptability", 2 / 1.5); break;
@@ -450,7 +582,32 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
     case "rocky-payload": if (type === "rock") atk("rocky-payload", 1.5); break;
     case "water-bubble": if (type === "water") atk("water-bubble", 2); break;
     case "tinted-lens": if (eff < 1) atk("tinted-lens", 2); break;
+    // Analytic: moving after the other this turn (`how.last`) ×1.3; Stakeout: on one that came in this
+    // turn (`how.newcomer`: switched in) ×2; Rivalry: ×1.25 on one of its gender, ×0.75 the other's.
+    case "analytic": if (how.last) atk("analytic", 1.3); break;
+    case "stakeout": if (how.newcomer) atk("stakeout", 2); break;
+    case "rivalry": if (att.gender && def.gender) atk("rivalry", att.gender === def.gender ? 1.25 : 0.75); break;
+    case "steely-spirit": if (type === "steel") atk("steely-spirit", 1.5); break;
+    case "neuroforce": if (eff > 1) atk("neuroforce", 1.25); break;
+    // Skill Link: a move of 2 to 5 hits always 5 (its power reckoned at about 3); Parental Bond: a
+    // second blow at a quarter (bonds).
+    case "skill-link": if (TWO_TO_FIVE.has(move.name)) atk("skill-link", 5 / 3); break;
+    case "parental-bond": if (bonds(att, move)) atk("parental-bond", 1.25); break;
+    case "slow-start": if (physical && slowNow(att)) atk("slow-start", 0.5); break;
   }
+  // Fairy Aura, Dark Aura (either side's): that type's moves ×4/3 for both; Aura Break: ×3/4 instead.
+  const auraKey = { fairy: "fairy-aura", dark: "dark-aura" }[type];
+  if (auraKey && (att.ab === auraKey || def.ab === auraKey)) {
+    const broke = att.ab === "aura-break" || def.ab === "aura-break";
+    base *= broke ? 0.75 : 4 / 3;
+    said[att.ab === auraKey ? "att" : "def"].push(auraKey);
+    if (broke) said[att.ab === "aura-break" ? "att" : "def"].push("aura-break");
+  }
+  // The Ruins: the other's stat ×0.75 while it's in (Tablets its Attack, Vessel its Sp. Atk, Sword its
+  // Defense, Beads its Sp. Def), not one that has the same.
+  const ruin = (k, holder, other, x) => { if (holder.ab === k && other.ab !== k) { base *= x; said[holder === att ? "att" : "def"].push(k); } };
+  if (physical) { ruin("tablets-of-ruin", def, att, 0.75); ruin("sword-of-ruin", att, def, 4 / 3); }
+  else { ruin("vessel-of-ruin", def, att, 0.75); ruin("beads-of-ruin", att, def, 4 / 3); }
   if (att.fire && type === "fire") atk("flash-fire", 1.5);
   // Charged (Electromorphosis, Wind Power: hit, afterHit): its next Electric move twice as strong.
   if (att.charged && type === "electric") { base *= 2; att.charged = false; }
@@ -490,6 +647,13 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   return { mul: mul * base, type, miss: false, crit, heal: 0, said };
 }
 
+// A raid strike (main.js raidStrike): its move through its own abilities and item as a blow would go
+// (Adaptability, Technician, the skins, Tough Claws, Life Orb, Mold Breaker's none to set aside: the
+// boss has none). `side`: its side (newSide); → the move as it lands ({ type, mul, miss, crit }).
+export function raidMove(side, move, how = {}, rnd = Math.random) {
+  const r = onHit(side, newSide("", how.bossHp ?? 1), move, { weather: how.weather, missRate: move.missRate }, rnd);
+  return { ...move, type: r.type, mul: r.mul, miss: r.miss, crit: r.crit };
+}
 // Stage changes as short words ("Def↓ SpD↓", "Atk↑↑"), each stage an arrow.
 const STAT_WORD = { atk: "Atk", def: "Def", spa: "SpA", spd: "SpD", spe: "Spe" };
 export const stageWords = (list) => list.map(([s, n]) => `${STAT_WORD[s]}${(n > 0 ? "↑" : "↓").repeat(Math.min(3, Math.abs(n)))}`).join(" ");
@@ -670,7 +834,8 @@ export function useUtility(side, move, c = {}, rnd = Math.random) {
   return { weather: u.weather, say: WEATHER_SAY[u.weather] };
 }
 // A move the other's Protect stops: one aimed at it (a blow, a status), not its own (Swords Dance, Recover).
-export const blockedBy = (side, move) => !!side?.protecting && !!move && !(move.status && !move.inflict);
+// (Unseen Fist, Piercing Drill: its contact moves through it, `att`; Piercing Drill's at a quarter, onHit.)
+export const blockedBy = (side, move, att = null) => !!side?.protecting && !!move && !(move.status && !move.inflict) && !((att?.ab === "unseen-fist" || att?.ab === "piercing-drill") && contact(att, move));
 export const charges = (name, weather = null) => !!CHARGE[name] && !(CHARGE[name].sun && weather === "sunny") && !(CHARGE[name].rain && RAINY.has(weather));
 // Its turn with `move` (a damaging one): true when it spends it charging (the hit next turn).
 // (Its stage up as it charges, `boost`: on `side.st`, as a setup move's.)
@@ -718,7 +883,7 @@ export function moveFails(move, c = {}) {
   return "";
 }
 export const FAIL_SAY = { first: "But it failed!", focus: "It lost its focus and couldn't move!", awake: "But it failed!", snore: "But it failed!", resort: "But it failed!", type: "But it failed!", item: "But it failed!", damp: "Damp! It can't explode!",
-  counter: "But it failed!", full: "Its HP is full!", rest: "But it failed!", weather: "But it failed!", protect: "It protected itself!" };
+  counter: "But it failed!", majesty: "It can't use that move!", full: "Its HP is full!", rest: "But it failed!", weather: "But it failed!", protect: "It protected itself!" };
 // Its types as they are now: Protean's one (`typeAs`), or its own less the one Burn Up or Double
 // Shock took (`lost`; none left, typeless: every type neutral on it).
 export const typesNow = (side, types) => (side?.typeAs ? [side.typeAs] : side?.lost ? types.filter((t) => t !== side.lost) : types);
@@ -899,7 +1064,7 @@ export const drainSign = (att, def) => (def?.ab === "liquid-ooze" ? (att?.ab ===
 // Toxic Debris' poison on the ground, one coming in on that side (`types` its own): "psn" (poisoned),
 // "absorb" (a Poison type, grounded: gone), or null (it flies, floats, or can't be poisoned).
 export function debrisIn(side, types = []) {
-  if (types.includes("flying") || side.ab === "levitate" || (side.item === "air-balloon" && !side.used)) return null;
+  if (types.includes("flying") || side.ab === "levitate" || side.ab === "eelevate" || (side.item === "air-balloon" && !side.used)) return null;
   if (types.includes("poison")) return "absorb";
   return canStatus(side, "psn", types) ? "psn" : null;
 }
@@ -966,13 +1131,15 @@ export function afterHit(att, def, move, r, type = move.type, rnd = Math.random)
   // (Not on one risen to its type's own, 1 in 8: a gift, drawn as Close Combat or Draco Meteor
   // but struck as the move it rose from, physical or special: no cost of theirs.)
   const own = !move.risen && !(sheerDrops(att, move) && SELF_STAGES[move.name]?.[1].every(([, n]) => n > 0)) && SELF_STAGES[move.name]; // (Sheer Force: no rise of its own, Flame Charge's Speed, an added effect; Close Combat's cost all the same)
-  if (own && (own[0] >= 1 || rnd() < own[0])) for (const [stat, n] of own[1]) { const x = stageBy(att, stat, n, said.stages.att, { by: "self", foe: def }); said.att.push(...x.said); said.def.push(...x.foeSaid); }
+  if (own && (own[0] >= 1 || rnd() < effectChance(att, move, own[0]))) for (const [stat, n] of own[1]) { const x = stageBy(att, stat, n, said.stages.att, { by: "self", foe: def }); said.att.push(...x.said); said.def.push(...x.foeSaid); }
   // The attacker's Speed down by the target's (Cotton Down, Gooey, Tangling Hair).
   if (def.ab === "cotton-down" || ((def.ab === "gooey" || def.ab === "tangling-hair") && contact(att, move))) {
     said.def.push(def.ab);
     const x = changeStages(att, [["spe", -1]], { by: "other", foe: def });
     said.stages.att.push(...x.out); said.stages.def.push(...x.foeOut); said.att.push(...x.said); said.def.push(...x.foeSaid);
   }
+  // Color Change: hit, it becomes that move's type (none it is already: `r.defTypes`, its types now).
+  if (def.ab === "color-change" && !r.fainted && type && def.typeAs !== type && !(!def.typeAs && r.defTypes?.length === 1 && r.defTypes[0] === type)) { def.typeAs = type; said.def.push(`color-change:${type}`); }
   if (r.fainted) {
     if (att.ab === "moxie" || att.ab === "chilling-neigh") raise(att, "atk", 1, said.att, att.ab, def, said.def);
     else if (att.ab === "grim-neigh" || att.ab === "soul-heart") raise(att, "spa", 1, said.att, att.ab, def, said.def);

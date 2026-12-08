@@ -12,8 +12,9 @@ import { effectOn, effectOnTypes, typesOf, gameDamage, isPhysicalKey, statsFull,
 import { sizeMiss } from "./weather.js";
 import { MOVE_FLAGS } from "./ability-data.js";
 import { SETUP, SETUP_NAMES, SETUP_LEARNS, STATUS_MOVES, STATUS_NAMES, STATUS_LEARNS, RECHARGE } from "./move-stages.js";
-import { canStatus, charges, SPARES, SELF_KO, HALF_COST, COUNTER, UTILITY, healShare, fastInWeather, judgmentType, LEGEND_PLATE } from "./abilities.js";
-import { SIG_MOVES, SIG_DRAIN } from "./sig-moves.js";
+import { PRIORITY, DRAIN, pranksterFails, canStatus, charges, SPARES, SELF_KO, HALF_COST, COUNTER, UTILITY, healShare, fastInWeather, judgmentType, LEGEND_PLATE } from "./abilities.js";
+import { SIG_MOVES } from "./sig-moves.js";
+export { PRIORITY, DRAIN };
 
 export const MOVES = {
   normal: ["Body Slam", "Hyper Voice", "Giga Impact"],
@@ -122,17 +123,10 @@ export const exclusiveOf = (attacker) => {
   return Object.entries(EXCLUSIVE).filter(([, m]) => (m.keys ? m.keys.includes(key) : m.dex.includes(dex) && (m.form == null || m.form === form))).map(([name, m]) => ({ type: m.type, name, physical: m.physical, exclusive: true }));
 };
 // Moving first whatever the Speed (+1, as the games' Ice Shard); healing by part of the damage done.
-// The games' priority: +1 Quick Attack, Mach Punch, Aqua Jet…; +2 Extreme Speed (first even before
-// those). (Grassy Glide: only in Grassy Terrain, which there isn't here.)
-export const PRIORITY = { "Ice Shard": 1, "Sucker Punch": 1, "Quick Attack": 1, "Mach Punch": 1, "Bullet Punch": 1, "Aqua Jet": 1, "Shadow Sneak": 1,
-  "Vacuum Wave": 1, "Accelerock": 1, "Water Shuriken": 1, "Thunderclap": 1, "Extreme Speed": 2, // (first whatever the Speed)
-  "Fake Out": 3, "First Impression": 2, // (moves.js ODD: only on its first turn out, abilities.js moveFails)
-  "Protect": 4, "Detect": 4, "Counter": -5, "Mirror Coat": -5, // (abilities.js UTILITY, COUNTER: first to shield, last to return a blow)
-  "Vital Throw": -1, "Beak Blast": -3, "Focus Punch": -3, "Avalanche": -4, "Revenge": -4, "Circle Throw": -6, "Dragon Tail": -6 }; // (last whatever the Speed)
+// The games' priority (PRIORITY) and draining moves (DRAIN): abilities.js (Prankster, Gale Wings, Triage: priorityOf).
 // Never twice in a row, as the games' (Gigaton Hammer, Blood Moon): pickMove `how.last`.
 export const NO_REPEAT = new Set(["Gigaton Hammer", "Blood Moon"]);
 export const DRAIN_AT = 0.5; // (its health at or below: a draining move preferred, pickMove)
-export const DRAIN = { "Giga Drain": 0.5, "Drain Punch": 0.5, "Draining Kiss": 0.75, "Oblivion Wing": 0.75, "Dream Eater": 0.5, ...SIG_DRAIN };
 export const ULTIMATE = 1 / 8;
 export const MAX_MOVES = 4; // a signature move (its power: Blast Burn 150)
 export const CRIT = 1 / 16; // a critical hit, ×1.5
@@ -233,6 +227,8 @@ export const risenDash = (name) => (MOVE_FLAGS[name] ?? "").includes("c");
 // it's low itself. `how.targetStatus`: the other's status now.
 function inflictScore(m, how, target, rnd, canKO) {
   // (Catching, one it could knock out is no reason to skip it: knocking it out is what not to do.)
+  // (Prankster, its own: its status move on a Dark type does nothing, abilities.js pranksterFails.)
+  if (pranksterFails({ ab: how.selfAb }, m, how.targetTypes ?? typesOf(target))) return 80;
   if ((canKO && !how.catching) || !canStatus({ status: how.targetStatus ?? null, ab: "", confused: how.targetConfused ?? 0 }, m.inflict, typesOf(target), m.name) || how.immune?.(m)) return 80;
   if (how.catching && m.inflict !== "par" && m.inflict !== "slp") return 80;
   // Catching: asleep (trainer.js catchChance ×2.5) or paralysed (×1.5) it's easier to catch, so
@@ -389,7 +385,8 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
       if (m.status) { keep[i] = true; if (how.fails?.(m)) return 90; return m.utility ? utilityScore(m, how, set, rnd, canKO) : m.inflict ? inflictScore(m, how, target, rnd, canKO) : setupScore(m, how, set, rnd, canKO); }
       // Its target's ability making nothing of it (Levitate on a Ground move, Water Absorb…:
       // `how.immune`): as the games' AI (pokeemerald's AI_CheckBadMove), −10 like a type immunity.
-      const e = how.immune?.({ ...m, eff: effOf(m) }) ? 0 : effOf(m), quick = (PRIORITY[m.name] ?? 0) > 0;
+      // (`how.prio`: its priority as its ability makes it, abilities.js priorityOf: Gale Wings' Brave Bird quick at full health.)
+      const e = how.immune?.({ ...m, eff: effOf(m) }) ? 0 : effOf(m), quick = (how.prio ? how.prio(m) : PRIORITY[m.name] ?? 0) > 0;
       const ko = e > 0 && !charges(m.name, how.weather) && !SPARES.has(m.name) && !isOhko(m.name) && how.dmgOf(m) * (quick && how.slower ? BEST_ROLL : 1) >= (how.targetHp ?? 1); // (a two-turn move: no knock-out this turn; False Swipe never one)
       keep[i] = ko || quick || SPARES.has(m.name); // (one to finish it, or a quick one: kept as it is, not turned signature; False Swipe never rises: it's for leaving it standing)
       let sc = 100;
