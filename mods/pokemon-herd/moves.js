@@ -12,7 +12,7 @@ import { effectOn, effectOnTypes, typesOf, gameDamage, isPhysicalKey, statsFull,
 import { sizeMiss } from "./weather.js";
 import { MOVE_FLAGS } from "./ability-data.js";
 import { SETUP, SETUP_NAMES, SETUP_LEARNS, STATUS_MOVES, STATUS_NAMES, STATUS_LEARNS, RECHARGE } from "./move-stages.js";
-import { PRIORITY, DRAIN, pranksterFails, canStatus, charges, SPARES, SELF_KO, HALF_COST, COUNTER, UTILITY, healShare, fastInWeather, judgmentType, LEGEND_PLATE } from "./abilities.js";
+import { PRIORITY, DRAIN, pranksterFails, canStatus, charges, SPARES, SELF_KO, HALF_COST, COUNTER, UTILITY, healShare, fastInWeather, judgmentType, LEGEND_PLATE, OHKO } from "./abilities.js";
 import { SIG_MOVES } from "./sig-moves.js";
 export { PRIORITY, DRAIN };
 
@@ -178,6 +178,20 @@ export function learnableOf(attacker) {
 // while it stays in. Those its species learns, as entries ({ status: true, stages }); one taught
 // only (never in its own four: you choose it, or a Tower or Rival trainer gives it one).
 export const isSetup = (name) => !!SETUP[name];
+// What Forewarn and Anticipation sense of `moves` (the other's: movesetOf) as one of `types` comes in,
+// as the games': { warn: its strongest move's name (a one-hit KO 150; Counter, Mirror Coat, Metal Burst
+// 120; one of no set power 80; a status move 1; ties: the first), shudder: one that would hit it
+// super-effectively, or a one-hit KO }.
+export function foresight(moves, types) {
+  let warn = null, best = -1, shudder = false;
+  for (const m of moves ?? []) {
+    const status = !!m.status || !!SETUP[m.name] || !!STATUS_MOVES[m.name] || !!UTILITY[m.name];
+    const p = OHKO.has(m.name) ? 150 : COUNTER[m.name] ? 120 : status ? 1 : powerOf(m.name) || 80;
+    if (p > best) { best = p; warn = m.name; }
+    if (!status && (OHKO.has(m.name) || effectOnTypes(m.type, types) > 1)) shudder = true;
+  }
+  return { warn, shudder };
+}
 const setupEntry = (name) => ({ type: SETUP[name][0], name, physical: false, status: true, stages: SETUP[name][1] });
 export const setupOf = (attacker) => [...(SETUP_LEARNS[parseInt(attacker, 10)] ?? []).map((i) => setupEntry(SETUP_NAMES[i])), ...(STATUS_LEARNS[parseInt(attacker, 10)] ?? []).map((i) => statusEntry(STATUS_NAMES[i])), ...fixedOf(attacker), ...oddOf(attacker)];
 // Moves with a rule of their own (Fly, Hyper Beam, Fake Out, Explosion: more-moves.js ODD_MOVES), those

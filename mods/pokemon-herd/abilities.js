@@ -230,6 +230,9 @@ export const WORKS = new Set([
   // Weather and terrain (SETS_WEATHER, SETS_TERRAIN, fieldIn, weatherIn, onHit, speedMul, roundEnd, canStatus).
   ...Object.keys(SETS_WEATHER), ...Object.keys(SETS_TERRAIN), "sand-spit", "seed-sower", "mega-sol", "cloud-nine", "air-lock", "rain-dish", "ice-body", "dry-skin",
   "sand-force", "protosynthesis", "quark-drive", "flower-gift", "grass-pelt", "surge-surfer",
+  // Held items and catching (itemOf, steal, afterLanded, meet, speedMul; main.js: a ball's throw, Wimp Out).
+  "klutz", "unburden", "sticky-hold", "magician", "pickpocket", "frisk", "forewarn", "anticipation",
+  "shadow-tag", "arena-trap", "run-away", "ball-fetch", "wimp-out", "emergency-exit",
 ]);
 export const works = (key) => WORKS.has(key);
 
@@ -243,9 +246,13 @@ const clampStage = (n) => Math.max(-6, Math.min(6, n));
 // `gear.dfs`: its Defense and Sp. Def ([def, spd], base stats: the other's Download reads them).
 // `gear.gender`: "m" | "f" (Cute Charm's infatuation: the two opposite).
 // `gear.top`: its highest stat's key (topStat: Protosynthesis, Quark Drive).
+// `hadItem`: it came in holding one (Unburden: once it's used or lost, ×2 Speed).
 export const newSide = (ab, hp = 1, gear = {}) => ({ ab: ab || "", hp, st: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, fire: false, item: gear.item || "", nfe: !!gear.nfe, used: false, locked: null,
-  ...(ab === "multitype" && PLATES[gear.item] ? { typeAs: PLATES[gear.item] } : {}), ...(gear.dfs ? { dfs: gear.dfs } : {}), ...(gear.gender ? { gender: gear.gender } : {}), ...(gear.top ? { top: gear.top } : {}) });
+  ...(gear.item ? { hadItem: true } : {}), ...(ab === "multitype" && PLATES[gear.item] ? { typeAs: PLATES[gear.item] } : {}), ...(gear.dfs ? { dfs: gear.dfs } : {}), ...(gear.gender ? { gender: gear.gender } : {}), ...(gear.top ? { top: gear.top } : {}) });
 
+// What its item does in battle: Klutz, nothing (its item still held: Knock Off, Acrobatics, Frisk
+// see it; Neutralizing Gas on Klutz, its item works), as the games'.
+export const itemOf = (side) => (side?.ab === "klutz" ? "" : side?.item ?? "");
 // The Plates, as the games' (Gen 9): held, its type's moves ×1.2; Arceus (Multitype) holding one is
 // that type, and its Judgment too. Never knocked off Arceus.
 export const PLATES = {
@@ -277,13 +284,15 @@ export const BATTLE_ITEMS = {
 export const CHOICE = new Set(["choice-band", "choice-specs", "choice-scarf"]);
 // What's said of an ability or an item by its key (an item's words in a battle: "Life Orb").
 // ("protean:grass", "color-change:fire" → "Protean: Grass"; "trace:levitate" → "Trace: Levitate".)
-export const sayName = (key) => /^(protean|libero|color-change):/.test(key) ? `${abilityName(key.split(":")[0])}: ${key.split(":")[1][0].toUpperCase()}${key.split(":")[1].slice(1)}` : /^trace:/.test(key) ? `Trace: ${abilityName(key.slice(6))}` : abilityName(key) || BATTLE_ITEMS[key] || (key === "leftovers" ? "Leftovers" : key === "drain" ? "Health drained!" : "");
+// ("frisk:life-orb", "magician:…", "pickpocket:…" → "Frisk: Life Orb"; "forewarn:Earthquake" → "Forewarn: Earthquake".)
+export const itemName = (id) => BATTLE_ITEMS[id] ?? PLATE_NAMES[id] ?? ({ leftovers: "Leftovers", "legend-plate": "Legend Plate", "lucky-egg": "Lucky Egg", "soothe-bell": "Soothe Bell", "amulet-coin": "Amulet Coin", "exp-share": "Exp. Share" })[id] ?? id;
+export const sayName = (key) => /^(frisk|magician|pickpocket):/.test(key) ? `${abilityName(key.split(":")[0])}: ${itemName(key.slice(key.indexOf(":") + 1))}` : /^forewarn:/.test(key) ? `Forewarn: ${key.slice(9)}` : /^(protean|libero|color-change):/.test(key) ? `${abilityName(key.split(":")[0])}: ${key.split(":")[1][0].toUpperCase()}${key.split(":")[1].slice(1)}` : /^trace:/.test(key) ? `Trace: ${abilityName(key.slice(6))}` : abilityName(key) || BATTLE_ITEMS[key] || (key === "leftovers" ? "Leftovers" : key === "drain" ? "Health drained!" : "");
 // Quick Claw: one time in five it moves first among moves as quick (a step of priority, half).
-export const quickClaw = (side, rnd = Math.random) => (side.item === "quick-claw" && rnd() < 0.2 ? 0.5 : 0);
+export const quickClaw = (side, rnd = Math.random) => (itemOf(side) === "quick-claw" && rnd() < 0.2 ? 0.5 : 0);
 // Leftovers: a sixteenth of its health back at the end of each exchange.
-export const leftovers = (side) => (side.item === "leftovers" && side.hp > 0 && side.hp < 1 ? Math.min(1 / 16, 1 - side.hp) : 0);
+export const leftovers = (side) => (itemOf(side) === "leftovers" && side.hp > 0 && side.hp < 1 ? Math.min(1 / 16, 1 - side.hp) : 0);
 // Choice items: locked into the move it first used while it stays in (moves.js pickMove `lock`).
-export const locks = (side) => CHOICE.has(side.item) || side.ab === "gorilla-tactics"; // (Gorilla Tactics: as a Choice Band)
+export const locks = (side) => CHOICE.has(itemOf(side)) || side.ab === "gorilla-tactics"; // (Gorilla Tactics: as a Choice Band)
 export const lockOf = (side) => (locks(side) ? side.locked : null);
 // ---- Stat stages: one way in, as the games' (Gen 9) ----
 // Every change of a stage goes through changeStages, whoever makes it (a move, an ability, an item):
@@ -357,7 +366,9 @@ function raise(side, stat, n, said, by = side.ab, foe = null, theirs = null) {
 // +2 after, net), for the words over it ("Atk↓").
 // `only` ("a" or "b"): just that one came in (the other was already out: its Intimidate isn't again).
 const ONCE_IN = { "intrepid-sword": [["atk", 1]], "dauntless-shield": [["def", 1]] };
-export function meet(a, b, only = null) {
+// `ctx.sense` { a, b }: what each would sense of the other's moves as it comes in (moves.js foresight:
+// { warn: Forewarn's move, shudder: Anticipation's }); left out, they say nothing.
+export function meet(a, b, only = null, ctx = {}) {
   const said = { a: [], b: [], stages: { a: [], b: [] } };
   const was = { a: { ...a.st }, b: { ...b.st } };
   const add = (l, ks) => { for (const k of ks) l.push(k); };
@@ -371,8 +382,13 @@ export function meet(a, b, only = null) {
     add(sy, r.said); add(sx, r.foeSaid);
     if (y.ab === "rattled") raise(y, "spe", 1, sy, "rattled", x, sx);
   };
-  const comeIn = (x, y, sx, sy) => {
+  const comeIn = (x, y, sx, sy, k) => {
     if (ANNOUNCED.has(x.ab)) sx.push(x.ab);
+    // Frisk: the other's item named ("Frisk: Life Orb"); Forewarn: its strongest move; Anticipation: one
+    // that would hit it super-effectively, or a one-hit KO, shudders it (said by name).
+    if (x.ab === "frisk" && heldItem(y)) sx.push(`frisk:${y.item}`);
+    if (x.ab === "forewarn" && ctx.sense?.[k]?.warn) sx.push(`forewarn:${ctx.sense[k].warn}`);
+    if (x.ab === "anticipation" && ctx.sense?.[k]?.shudder) sx.push("anticipation");
     // Drizzle, Drought, Sand Stream, the Surges…: the weather or terrain it brings (the caller's field, fieldIn).
     if (SETS_WEATHER[x.ab]) { sx.push(x.ab); if (said.weather !== "wind") said.weather = SETS_WEATHER[x.ab]; } // (strong winds: no other weather)
     if (SETS_TERRAIN[x.ab]) { sx.push(x.ab); said.terrain = SETS_TERRAIN[x.ab]; }
@@ -403,8 +419,8 @@ export function meet(a, b, only = null) {
   if (only !== "a") trace(b, a, said.b);
   if (only !== "b") scare(a, b, said.a, said.b);
   if (only !== "a") scare(b, a, said.b, said.a);
-  if (only !== "b") comeIn(a, b, said.a, said.b);
-  if (only !== "a") comeIn(b, a, said.b, said.a);
+  if (only !== "b") comeIn(a, b, said.a, said.b, "a");
+  if (only !== "a") comeIn(b, a, said.b, said.a, "b");
   for (const [k, x] of [["a", a], ["b", b]]) for (const s of new Set([...Object.keys(was[k]), ...Object.keys(x.st)])) if ((x.st[s] ?? 0) !== (was[k][s] ?? 0)) said.stages[k].push([s, (x.st[s] ?? 0) - (was[k][s] ?? 0)]);
   for (const k of ["a", "b"]) said[k] = [...new Set(said[k])];
   return said;
@@ -430,10 +446,11 @@ export function megaEvolve(side, other, megaAb) {
 // Terrain ×2, Protosynthesis or Quark Drive on its Speed ×1.5.
 export function speedMul(side, weather, terrain = null) {
   const w = weatherFor(side, weather);
-  return stageMul(side.st.spe) * (WEATHER_SPEED[side.ab]?.includes(w) ? 2 : 1) * (side.item === "choice-scarf" ? 1.5 : 1)
+  return stageMul(side.st.spe) * (WEATHER_SPEED[side.ab]?.includes(w) ? 2 : 1) * (itemOf(side) === "choice-scarf" ? 1.5 : 1)
     * (side.ab === "surge-surfer" && terrain === "electric" ? 2 : 1) * (paradoxUp(side, w, terrain) === "spe" ? 1.5 : 1)
     * (side.ab === "quick-feet" && side.status ? 1.5 : side.status === "par" ? 0.5 : 1) // (paralysed: half; Quick Feet: ×1.5 instead)
-    * (slowNow(side) ? 0.5 : 1); // (Slow Start: half, its first five turns)
+    * (slowNow(side) ? 0.5 : 1) // (Slow Start: half, its first five turns)
+    * (side.ab === "unburden" && side.hadItem && !heldItem(side) ? 2 : 1); // (Unburden: ×2 once its item is used up or lost, till it holds one again)
 }
 export const fastInWeather = (side, weather) => !!WEATHER_SPEED[side.ab]?.includes(weatherFor(side, weather));
 // Whether `def`'s ability makes it immune to `move` (the attacker picks another, as the games' AI
@@ -448,7 +465,7 @@ export const fastInWeather = (side, weather) => !!WEATHER_SPEED[side.ab]?.includ
 // `field`: { terrain, defTypes } (the terrain's rules, seen by all).
 export function knownImmune(def, move, slots = null, att = null, field = null) {
   const only = slots && new Set(slots.filter(Boolean)).size === 1;
-  if (def.item === "air-balloon" && !def.used && move?.type === "ground") return true;
+  if (itemOf(def) === "air-balloon" && !def.used && move?.type === "ground") return true;
   // The terrain, in plain sight (`field`: { terrain, defTypes }): Psychic's priority moves at one grounded,
   // Electric's sleep and Misty's every status on one grounded.
   if (field?.terrain && att && terrainStops(def, field.defTypes ?? [], att, move, field.terrain)) return true;
@@ -467,7 +484,7 @@ export function immuneTo(def, move, eff = move?.eff ?? 1) {
   if (def.ab === "wind-rider" && WIND.has(move?.name)) return true; // (Wind Rider: a wind move nothing, its Attack up)
   if (def.ab === "soundproof" && flag(move, "s")) return true; // (Soundproof: a sound move, Hyper Voice or Sing, nothing)
   if (def.ab === "bulletproof" && BALL.has(move?.name)) return true; // (Bulletproof: a ball or bomb, nothing)
-  if (def.item === "air-balloon" && !def.used && move?.type === "ground") return true; // (its balloon up)
+  if (itemOf(def) === "air-balloon" && !def.used && move?.type === "ground") return true; // (its balloon up)
   return def.ab === "wonder-guard" && !move?.status && eff <= 1; // (Wonder Guard: damaging moves only, never a status move)
 }
 
@@ -533,7 +550,7 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   // Crits: Merciless always on one poisoned; Super Luck a stage higher (1 in 8), Battle and Shell Armor none.
   if (!crit && att.ab === "merciless" && def.status === "psn") { crit = true; said.att.push("merciless"); }
   if (!crit && att.ab === "super-luck" && rnd() < 1 / 16) { crit = true; said.att.push("super-luck"); }
-  if (!crit && att.item === "scope-lens" && rnd() < 1 / 16) { crit = true; said.att.push("scope-lens"); } // (a stage up: 1 in 8)
+  if (!crit && itemOf(att) === "scope-lens" && rnd() < 1 / 16) { crit = true; said.att.push("scope-lens"); } // (a stage up: 1 in 8)
   if (crit && (def.ab === "battle-armor" || def.ab === "shell-armor")) { crit = false; said.def.push(def.ab); }
   // move.mul is 0 on a miss: what it'd be on a hit, from the move.
   let mul = miss ? 0 : (move.mul > 0 ? move.mul / (move.crit ? 1.5 : 1) : (move.stab ? 1.5 : 1)) * (crit ? 1.5 : 1);
@@ -562,7 +579,7 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   }
   if (def.ab === "wonder-guard" && eff <= 1) { said.def.push("wonder-guard"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
   // Air Balloon: no Ground move touches it till a hit pops it (afterHit).
-  if (def.item === "air-balloon" && !def.used && type === "ground") { said.def.push("air-balloon"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
+  if (itemOf(def) === "air-balloon" && !def.used && type === "ground") { said.def.push("air-balloon"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
   // Tera Shell: at full health, any damaging move on it not very effective (½), as the games'.
   if (def.ab === "tera-shell" && def.hp >= 0.999 && eff > 0 && eff !== 0.5) { base *= 0.5 / eff; eff = 0.5; said.def.push("tera-shell"); }
   // The attacker's.
@@ -667,6 +684,9 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   }
   const upD = paradoxUp(def, weatherFor(def, how.weather), how.terrain);
   if ((upD === "def" && physical) || (upD === "spd" && !physical)) def_(def.ab, 1 / 1.3);
+  // A sandstorm: a Rock type's Sp. Def ×1.5; snow: an Ice type's Defense ×1.5 (unsaid, as the games').
+  if (how.weather === "sand" && !physical && how.defTypes?.includes("rock")) base /= 1.5;
+  if (how.weather === "snow" && physical && how.defTypes?.includes("ice")) base /= 1.5;
   // On one on the ground: Misty Terrain Dragon moves ×0.5; Grassy Terrain Earthquake, Bulldoze, Magnitude ×0.5.
   if (how.terrain && grounded(def, how.defTypes) && ((how.terrain === "misty" && type === "dragon") || (how.terrain === "grassy" && QUAKES.has(move.name)))) base *= 0.5;
   // Burned: its physical moves halved (Guts: not).
@@ -675,11 +695,11 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   // Items: the attacker's (Life Orb ×1.3, a Choice Band or Specs ×1.5 on its side, Expert Belt ×1.2
   // super-effective, Muscle Band or Wise Glasses ×1.1), the target's (Assault Vest: Sp. Def ×1.5;
   // Eviolite, one that can still evolve: both ×1.5).
-  const gear = { "life-orb": 1.3, "choice-band": physical ? 1.5 : 1, "choice-specs": physical ? 1 : 1.5, "expert-belt": eff > 1 ? 1.2 : 1, "muscle-band": physical ? 1.1 : 1, "wise-glasses": physical ? 1 : 1.1 }[att.item] ?? 1;
+  const gear = { "life-orb": 1.3, "choice-band": physical ? 1.5 : 1, "choice-specs": physical ? 1 : 1.5, "expert-belt": eff > 1 ? 1.2 : 1, "muscle-band": physical ? 1.1 : 1, "wise-glasses": physical ? 1 : 1.1 }[itemOf(att)] ?? 1;
   if (gear !== 1) atk(att.item, gear);
-  if (PLATES[att.item] && PLATES[att.item] === type) base *= 1.2; // (a Plate: its type's moves, unsaid, as the games' type-boosting items)
-  if (def.item === "assault-vest" && !physical) def_("assault-vest", 1 / 1.5);
-  if (def.item === "eviolite" && def.nfe) def_("eviolite", 1 / 1.5);
+  if (PLATES[itemOf(att)] && PLATES[itemOf(att)] === type) base *= 1.2; // (a Plate: its type's moves, unsaid, as the games' type-boosting items)
+  if (itemOf(def) === "assault-vest" && !physical) def_("assault-vest", 1 / 1.5);
+  if (itemOf(def) === "eviolite" && def.nfe) def_("eviolite", 1 / 1.5);
   // Stages: its Attack (or Sp. Atk) over the target's Defense (or Sp. Def). A crit ignores the
   // attacker's drops and the target's rises, as in the games.
   // Sacred Sword and the like (IGNORE_STAGES): the target's stages, up or down, count for nothing.
@@ -734,13 +754,13 @@ export function selfHurt(att, move, r, dealt, ratio = 1, def = null, defDown = f
   if (!move.risen && HALF_COST.has(move.name) && !guard) { out.hurt += 0.5; words.push("It lost half its health!"); }
   if (!move.risen && SELF_KO.has(move.name)) { out.hurt += 1; words.push("It fainted!"); }
   if (landed && move.name === "Struggle" && !guard) { out.hurt += 0.25; words.push("Recoil!"); } // (a quarter of its health: Rock Head no help)
-  if (landed && att.item === "life-orb" && !guard && !(att.ab === "sheer-force" && flag(move, "e"))) { out.hurt += 0.1; out.said.push("life-orb"); } // (Sheer Force: no Life Orb cost on a move it powers)
-  if (landed && def?.item === "rocky-helmet" && contact(att, move) && !guard) { out.hurt += 1 / 6; out.said.push("rocky-helmet"); }
+  if (landed && itemOf(att) === "life-orb" && !guard && !(att.ab === "sheer-force" && flag(move, "e"))) { out.hurt += 0.1; out.said.push("life-orb"); } // (Sheer Force: no Life Orb cost on a move it powers)
+  if (landed && itemOf(def) === "rocky-helmet" && contact(att, move) && !guard) { out.hurt += 1 / 6; out.said.push("rocky-helmet"); }
   const chip = (x, k) => { out.hurt += x; out.chip += x; out.said.push(k); };
   if (landed && !guard && contact(att, move) && (def?.ab === "rough-skin" || def?.ab === "iron-barbs")) chip(1 / 8, def.ab);
   if (landed && !guard && defDown && def?.ab === "aftermath" && contact(att, move) && att.ab !== "damp") chip(1 / 4, "aftermath");
   if (landed && !guard && defDown && def?.ab === "innards-out" && dealt > 0) chip(dealt * ratio, "innards-out");
-  if (landed && dealt > 0 && att.item === "shell-bell") { out.hurt -= (dealt * ratio) / 8; out.said.push("shell-bell"); }
+  if (landed && dealt > 0 && itemOf(att) === "shell-bell") { out.hurt -= (dealt * ratio) / 8; out.said.push("shell-bell"); }
   out.word = words.join(" ");
   return out;
 }
@@ -891,7 +911,7 @@ export const weatherIn = (wx, strip, a = null, b = null) => (airLocked(a, b) ? n
 // Its own weather (Mega Sol: its moves and abilities as in the sun, whatever the weather).
 export const weatherFor = (side, weather) => (side?.ab === "mega-sol" ? "sunny" : weather);
 // On the ground (terrain touches it): not a Flying type, nor Levitate, nor on an Air Balloon. `types` its own now.
-export const grounded = (side, types = []) => !types.includes("flying") && side?.ab !== "levitate" && side?.ab !== "eelevate" && !(side?.item === "air-balloon" && !side.used);
+export const grounded = (side, types = []) => !types.includes("flying") && side?.ab !== "levitate" && side?.ab !== "eelevate" && !(itemOf(side) === "air-balloon" && !side.used);
 // A status the terrain keeps off one grounded: Electric Terrain sleep, Misty Terrain any (confusion too).
 export const terrainBlocks = (what, side, types, terrain) => !!terrain && grounded(side, types) && ((terrain === "electric" && what === "slp") || terrain === "misty");
 // Psychic Terrain: a move with priority above 0 at one grounded (a blow, a status) fails.
@@ -1005,6 +1025,17 @@ export function hitTypes(att, def, types, type, weather = null) {
 }
 // What it holds, if not used up (Focus Sash, Weakness Policy, Air Balloon spent: `used`): "" else.
 export const heldItem = (side) => (side?.item && !side.used ? side.item : "");
+// An item that can't be taken: Arceus' Plate (or the Legend Plate) off it; Sticky Hold's (Mold Breaker:
+// the move's user sets it aside, moldOff).
+const keeps = (side) => side.ab === "sticky-hold" || (side.ab === "multitype" && (!!PLATES[side.item] || side.item === LEGEND_PLATE));
+// `to`, holding nothing, takes what `from` holds, for this battle (the pick's own `held` untouched,
+// as a used-up item's back after it): Magician, Pickpocket. Whether it did.
+export function steal(to, from) {
+  if (heldItem(to) || !heldItem(from) || keeps(from)) return false;
+  to.item = from.item; to.used = false; to.hadItem = true; to.locked = null;
+  from.item = ""; from.used = false;
+  return true;
+}
 // A move's power as the battle stands, as the games' (`move.power` its own): Facade ×2 with a
 // status of its own (burned, paralysed, poisoned), Hex and Infernal Parade on one with any,
 // Venoshock and Barb Barrage on one poisoned, Wake-Up Slap on one asleep, Smelling Salts on one
@@ -1049,7 +1080,8 @@ export function powerNow(move, c = {}) {
 // one asleep ("woke"), Smelling Salts cures one paralysed ("cured"): `target` its side ({ item }),
 // `st` its status holder ({ status, sleep }). What happened, or null.
 export function afterLanded(move, target, st) {
-  if (move.name === "Knock Off" && heldItem(target) && !(target.ab === "multitype" && (PLATES[target.item] || target.item === LEGEND_PLATE))) { target.item = ""; return "knock"; } // (Arceus' Plate stays)
+  if (move.name === "Knock Off" && heldItem(target) && target.ab === "sticky-hold") return "sticky"; // (Sticky Hold: it stays, the name said)
+  if (move.name === "Knock Off" && heldItem(target) && !keeps(target)) { target.item = ""; return "knock"; } // (Arceus' Plate stays)
   if (move.name === "Wake-Up Slap" && st.status === "slp") { st.status = null; st.sleep = 0; return "woke"; }
   if (move.name === "Smelling Salts" && st.status === "par") { st.status = null; return "cured"; }
   return null;
@@ -1170,7 +1202,7 @@ export const drainSign = (att, def) => (def?.ab === "liquid-ooze" ? (att?.ab ===
 // Toxic Debris' poison on the ground, one coming in on that side (`types` its own): "psn" (poisoned),
 // "absorb" (a Poison type, grounded: gone), or null (it flies, floats, or can't be poisoned).
 export function debrisIn(side, types = []) {
-  if (types.includes("flying") || side.ab === "levitate" || side.ab === "eelevate" || (side.item === "air-balloon" && !side.used)) return null;
+  if (types.includes("flying") || side.ab === "levitate" || side.ab === "eelevate" || (itemOf(side) === "air-balloon" && !side.used)) return null;
   if (types.includes("poison")) return "absorb";
   return canStatus(side, "psn", types) ? "psn" : null;
 }
@@ -1183,14 +1215,20 @@ export const seenStatus = (side, status = side?.status) => status ?? (side?.ab =
 // Rain Dish (rain) and Ice Body (snow) a sixteenth back, Dry Skin an eighth back in rain and an eighth
 // lost in sun, Solar Power an eighth lost in sun (Magic Guard: none lost); Grassy Terrain a sixteenth
 // back on the ground (`grassy`). (Mega Sol: its own sun.)
+// A sandstorm first: a sixteenth lost by any not Rock, Ground or Steel (Overcoat, Magic Guard, Sand
+// Veil, Sand Rush, Sand Force: none), `sand` its share; snow (Gen 9) none.
+const SAND_PROOF = new Set(["overcoat", "magic-guard", "sand-veil", "sand-rush", "sand-force"]);
+export const sandChip = (side, weather, types = []) => (weather === "sand" && !SAND_PROOF.has(side?.ab) && !types.some((t) => t === "rock" || t === "ground" || t === "steel") ? 1 / 16 : 0);
 export function roundEnd(side, weather = null, rnd = Math.random, st = side, f = {}) {
-  const out = { said: [], cured: null, perished: false, hp: 0, grassy: false };
+  const out = { said: [], cured: null, perished: false, hp: 0, grassy: false, sand: 0 };
   const w = weatherFor(side, weather), hp = side.hp ?? 1;
+  const sc = Math.min(sandChip(side, weather, f.types ?? []), hp);
+  if (sc > 0) { out.hp -= sc; out.sand = sc; }
   const wx = (side.ab === "rain-dish" && RAINY.has(w)) || (side.ab === "ice-body" && w === "snow") ? 1 / 16
     : side.ab === "dry-skin" && RAINY.has(w) ? 1 / 8
     : (side.ab === "dry-skin" || side.ab === "solar-power") && w === "sunny" && side.ab !== "magic-guard" ? -1 / 8 : 0;
-  if (wx > 0 && hp < 1) { out.hp += Math.min(wx, 1 - hp); out.said.push(side.ab); }
-  if (wx < 0) { out.hp += Math.max(wx, -hp); out.said.push(side.ab); }
+  if (wx > 0 && hp + out.hp < 1 && hp + out.hp > 0) { out.hp += Math.min(wx, 1 - hp - out.hp); out.said.push(side.ab); }
+  if (wx < 0) { out.hp += Math.max(wx, -hp - out.hp); out.said.push(side.ab); }
   if (f.terrain === "grassy" && grounded(side, f.types ?? []) && hp + out.hp < 1 && hp + out.hp > 0) { out.hp += Math.min(1 / 16, 1 - hp - out.hp); out.grassy = true; }
   if (st.status && ((side.ab === "hydration" && RAINY.has(weather)) || (side.ab === "shed-skin" && rnd() < 1 / 3))) {
     out.cured = st.status; st.status = null; st.sleep = 0; out.said.push(side.ab);
@@ -1211,9 +1249,24 @@ export function statusEnd(side) {
   if (side.status === "brn") return { delta: side.ab === "heatproof" ? -1 / 32 : -1 / 16, word: "Hurt by its burn!" };
   return { delta: 0, word: "" };
 }
+// A ball broken out of (catching, main.js): what holds the wild one (`wild`, its side; `types` its
+// types) from running off, of yours last in to fight it (`own`): Shadow Tag (not a Ghost, nor another
+// Shadow Tag), Arena Trap (one on the ground, not a Ghost); Run Away: nothing holds it. The key, or "".
+export function trapped(own, wild, types = []) {
+  if (!own || !wild || (own.hp ?? 1) <= 0.001 || wild.ab === "run-away" || types.includes("ghost")) return "";
+  if (own.ab === "shadow-tag" && wild.ab !== "shadow-tag") return "shadow-tag";
+  if (own.ab === "arena-trap" && grounded(wild, types)) return "arena-trap";
+  return "";
+}
+// Wimp Out, Emergency Exit: a hit takes it from above half its health to half or less, still up (not
+// by a move Sheer Force powers, as the games'): it leaves the battle (main.js: a wild one runs off).
+export const wimps = (side, att, move, before, after, fainted = false) => (side?.ab === "wimp-out" || side?.ab === "emergency-exit") && !fainted && before > 0.5 && after <= 0.5 && after > 0 && !sheerDrops(att, move);
+// Ball Fetch: yours last in to fight it, holding nothing, brings back the first ball that fails on a
+// wild one, once an encounter (`fetched`: it did already).
+export const fetches = (own, fetched = false) => !!own && own.ab === "ball-fetch" && (own.hp ?? 1) > 0.001 && !heldItem(own) && !fetched;
 // A Flame Orb or Toxic Orb: it burns or poisons its holder at an exchange's end, if it can be.
 export function orbStatus(side, types = [], weather = null, terrain = null) {
-  const what = side.item === "flame-orb" ? "brn" : side.item === "toxic-orb" ? "psn" : null;
+  const what = itemOf(side) === "flame-orb" ? "brn" : itemOf(side) === "toxic-orb" ? "psn" : null;
   return what && canStatus(side, what, types, null, { weather, terrain }) ? what : null;
 }
 // Sucker Punch: it fails unless the other is about to attack (it moved already, or uses a setup move,
@@ -1242,9 +1295,9 @@ export function afterHit(att, def, move, r, type = move.type, rnd = Math.random)
   const said = { att: [], def: [], stages: { att: [], def: [] } };
   if (locks(att) && !att.locked) att.locked = move.base ?? move.name; // (missed or not: it chose)
   if (r.mul === 0 || r.miss) return said;
-  if (def.item === "air-balloon" && !def.used) { def.used = true; said.def.push("air-balloon"); } // popped
+  if (itemOf(def) === "air-balloon" && !def.used) { def.used = true; said.def.push("air-balloon"); } // popped
   // Weakness Policy: hit super-effectively and still up, its Attack and Sp. Atk two stages up, once.
-  if (def.item === "weakness-policy" && !def.used && !r.fainted && (r.eff ?? 1) > 1) { def.used = true; raise(def, "atk", 2, [], "", att, said.att); raise(def, "spa", 2, said.def, "weakness-policy", att, said.att); }
+  if (itemOf(def) === "weakness-policy" && !def.used && !r.fainted && (r.eff ?? 1) > 1) { def.used = true; raise(def, "atk", 2, [], "", att, said.att); raise(def, "spa", 2, said.def, "weakness-policy", att, said.att); }
   // (Not on one risen to its type's own, 1 in 8: a gift, drawn as Close Combat or Draco Meteor
   // but struck as the move it rose from, physical or special: no cost of theirs.)
   const own = !move.risen && !(sheerDrops(att, move) && SELF_STAGES[move.name]?.[1].every(([, n]) => n > 0)) && SELF_STAGES[move.name]; // (Sheer Force: no rise of its own, Flame Charge's Speed, an added effect; Close Combat's cost all the same)
@@ -1259,6 +1312,11 @@ export function afterHit(att, def, move, r, type = move.type, rnd = Math.random)
   // Sand Spit: a sandstorm; Seed Sower: Grassy Terrain (`field`, the caller's: setWeather, setTerrain), even as it faints.
   if (def.ab === "sand-spit") { said.def.push("sand-spit"); said.field = { weather: "sand" }; }
   if (def.ab === "seed-sower") { said.def.push("seed-sower"); said.field = { terrain: "grassy" }; }
+  // Magician: its hit, holding nothing, takes the target's item; Pickpocket: touched, holding nothing,
+  // takes the attacker's (for this battle only: `steal`). (Not off one knocked out; Knock Off's own
+  // first: Magician gets nothing from it.)
+  if (!r.fainted && att.ab === "magician" && move.name !== "Knock Off" && steal(att, def)) said.att.push(`magician:${att.item}`);
+  else if (!r.fainted && def.ab === "pickpocket" && contact(att, move) && steal(def, att)) said.def.push(`pickpocket:${def.item}`);
   if (def.ab === "color-change" && !r.fainted && type && def.typeAs !== type && !(!def.typeAs && r.defTypes?.length === 1 && r.defTypes[0] === type)) { def.typeAs = type; said.def.push(`color-change:${type}`); }
   if (r.fainted) {
     if (att.ab === "moxie" || att.ab === "chilling-neigh") raise(att, "atk", 1, said.att, att.ab, def, said.def);
@@ -1324,6 +1382,6 @@ export function dancer(side, move, foe = null) {
 export function sturdyHolds(side, hpBefore) {
   if (hpBefore < 0.999) return "";
   if (side.ab === "sturdy") return "sturdy";
-  if (side.item === "focus-sash" && !side.used) { side.used = true; return "focus-sash"; }
+  if (itemOf(side) === "focus-sash" && !side.used) { side.used = true; return "focus-sash"; }
   return "";
 }

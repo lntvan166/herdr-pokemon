@@ -237,7 +237,7 @@ export function duel(a, b, A, B, now, fight, at = null) {
     // Leftovers at the round's end (spar.js `left`: each one's health after): its words, its bar.
     // (And what the round's end did before: Shed Skin's cure, Perish Body's count run out: spar.js `ends`.)
     const leftNotes = () => {
-      for (const x of tn.ends ?? []) { seq[x.k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", x.e], ...(x.hp !== undefined ? { hp: x.hp } : {}) }); if (x.e === "cured") statusTo(x.k, null, t); t += NOTE_MS + 100; }
+      for (const x of tn.ends ?? []) { seq[x.k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", x.e], ...(x.hp !== undefined ? { hp: x.hp } : {}) }); if (x.e === "cured") statusTo(x.k, null, t); given(x.k, x.e, t); t += NOTE_MS + 100; } // (a Flame Orb's burn: its tag)
       if (!tn.left) return; for (const [kk, h] of Object.entries(tn.left)) seq[kk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["recoil", "Leftovers"], hp: h }); t += NOTE_MS + 100; };
     // It woke up (asleep before): said first, then its turn.
     if (tn.woke) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["skip", "wake"] }); statusTo(k, null, t); t += NOTE_MS + 100; }

@@ -8,8 +8,8 @@ import { EXTRA_SIDE } from "./more-moves.js";
 import { SIG_SIDE } from "./sig-moves.js";
 import { damage, moveHow, DAMAGE_SCALE, speedOf, typesOf as typesOfKey, hpRatio, gameDamage, statsFull } from "./trainer.js";
 import { RECHARGE, CONFUSE } from "./move-stages.js";
-import { pickMove, PRIORITY, DRAIN, missOf, powerOf, movesetOf } from "./moves.js";
-import { priorityOf, quickOf, pranksterFails, majestyStops, moldOff, weightNow, loafs, effectChance, stenchChance, sayName, onContact, roundEnd, loveSkip, drainSign, debrisIn, seenStatus, statusMoveAt, puppet, sheerDrops, shielded, statusEnd, changeStages, accRoll, flinchedUp, dancer, hitTypes, badDreams, locks, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageWords, selfHurt, quickClaw, leftovers, lockOf, BATTLE_ITEMS, stageBy, megaEvolve, suckerFails, knownImmune, slotsOf, CHOICE, canStatus, sleepTurns, statusSkip, confuseTurns, confusedTurn, CONFUSE_POWER, rampageAfter, forcedMove, lostTurn, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY, moveFails, FAIL_SAY, typesNow, LOSES_TYPE, COUNTER, counterShare, UTILITY, useUtility, blockedBy, WEATHER_TURNS, weightOf, fieldIn, fieldTick, setWeather, setTerrain, weatherIn, weatherFor, airLocked, terrainStops, grounded, topStat } from "./abilities.js";
+import { pickMove, PRIORITY, DRAIN, missOf, powerOf, movesetOf, foresight } from "./moves.js";
+import { priorityOf, quickOf, pranksterFails, majestyStops, moldOff, weightNow, loafs, effectChance, stenchChance, sayName, onContact, roundEnd, loveSkip, drainSign, debrisIn, seenStatus, statusMoveAt, puppet, sheerDrops, shielded, statusEnd, changeStages, accRoll, flinchedUp, dancer, hitTypes, badDreams, locks, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageWords, selfHurt, quickClaw, leftovers, lockOf, BATTLE_ITEMS, stageBy, megaEvolve, suckerFails, knownImmune, slotsOf, CHOICE, canStatus, sleepTurns, statusSkip, confuseTurns, confusedTurn, CONFUSE_POWER, rampageAfter, forcedMove, lostTurn, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY, moveFails, FAIL_SAY, typesNow, LOSES_TYPE, COUNTER, counterShare, UTILITY, useUtility, blockedBy, WEATHER_TURNS, weightOf, fieldIn, fieldTick, setWeather, setTerrain, weatherIn, weatherFor, airLocked, terrainStops, grounded, topStat, orbStatus } from "./abilities.js";
 import { battleBoost, sizeMiss } from "./weather.js";
 
 export const SPAR_TURNS = 3; // rounds, each one move apiece, at most
@@ -40,7 +40,7 @@ export const SIDE_EFFECTS = {
   "Sacred Fire": ["brn", 0.5], "Blue Flare": ["brn", 0.2], "Steam Eruption": ["brn", 0.3], "Pyro Ball": ["brn", 0.1],
   "Bolt Strike": ["par", 0.2], "Volt Tackle": ["par", 0.1], "Seed Flare": ["spd", 0.4],
 };
-export const STATUS_TEXT = { ...LANDED_SAY, wxHeal: "It restored a little HP!", wxHurt: "It was hurt by the sunlight!", grassy: "The grassy terrain healed it!", love: "It fell in love!", perish: "Both will faint in three turns!", perished: "Its perish count fell to 0!", disabled: "Its move was disabled!", cured: "Its status was cured!", debris: "Poison spikes were scattered!", absorb: "The poison spikes disappeared!", cnf: "It became confused!", fatigue: "Confused by fatigue!", par: "It's paralyzed!", brn: "It's burned!", psn: "It's poisoned!", frz: "It's frozen solid!", slp: "It fell asleep!", immune: "It doesn't affect it!", missed: "It missed!", atk: "Its Attack fell!", def: "Its Defense fell!", spa: "Its Sp. Atk fell!", spd: "Its Sp. Def fell!", spe: "Its Speed fell!",
+export const STATUS_TEXT = { ...LANDED_SAY, wxHeal: "It restored a little HP!", wxHurt: "It was hurt by the sunlight!", sand: "Buffeted by the sandstorm!", grassy: "The grassy terrain healed it!", love: "It fell in love!", perish: "Both will faint in three turns!", perished: "Its perish count fell to 0!", disabled: "Its move was disabled!", cured: "Its status was cured!", debris: "Poison spikes were scattered!", absorb: "The poison spikes disappeared!", cnf: "It became confused!", fatigue: "Confused by fatigue!", par: "It's paralyzed!", brn: "It's burned!", psn: "It's poisoned!", frz: "It's frozen solid!", slp: "It fell asleep!", immune: "It doesn't affect it!", missed: "It missed!", atk: "Its Attack fell!", def: "Its Defense fell!", spa: "Its Sp. Atk fell!", spd: "Its Sp. Def fell!", spe: "Its Speed fell!",
   atkUp: "Its Attack rose!", defUp: "Its Defense rose!", spaUp: "Its Sp. Atk rose!", spdUp: "Its Sp. Def rose!", speUp: "Its Speed rose!" }; // (…Up: a drop Contrary turned round)
 export const SKIP_TEXT = { loaf: "It's loafing around!", love: "It's immobilized by love!", par: "Fully paralyzed!", frz: "Frozen solid!", slp: "Fast asleep!", flinch: "It flinched!", wake: "It woke up!", thaw: "It thawed out!", recharge: "It must recharge!", cnf: "It hurt itself in its confusion!", snap: "It snapped out of its confusion!" };
 export const TICK_TEXT = { brn: "Hurt by its burn!", psn: "Hurt by poison!", heal: "Poison Heal! It healed!" };
@@ -56,7 +56,7 @@ const SETUP_TEXT = new Proxy({}, { get: (_, k) => { if (!String(k).includes("|")
 const CHARGE_TEXT = new Proxy({}, { get: (_, k) => CHARGE[String(k)]?.say ?? "Charging!" });
 export const NOTE_TEXT = { util: new Proxy({}, { get: (_, k) => String(k) }), fail: FAIL_SAY, charge: CHARGE_TEXT, skip: SKIP_TEXT, effect: STATUS_TEXT, tick: TICK_TEXT, drain: DRAIN_TEXT, self: SELF_TEXT, recoil: RECOIL_TEXT, setup: SETUP_TEXT };
 // The games' status colours (paralysis yellow, burn red, poison purple, ice blue, sleep lavender); a stat's fall grey-blue.
-export const STATUS_COLOR = { wxHeal: "#78c850", wxHurt: "#f08030", grassy: "#78c850", love: "#f080b0", perish: "#a070c0", perished: "#a070c0", disabled: "#a0a0a0", cured: "#78c850", debris: "#c060c0", absorb: "#c060c0", heal: "#78c850", ooze: "#c060c0", cnf: "#e070b0", fatigue: "#e070b0", slp: "#a8a8d8", par: "#f8d030", brn: "#f08030", psn: "#c060c0", frz: "#98d8d8", flinch: "#ffffff", atk: "#a0b8f0", def: "#a0b8f0", spa: "#a0b8f0", spd: "#a0b8f0", spe: "#a0b8f0", atkUp: "#f0a0a0", defUp: "#f0a0a0", spaUp: "#f0a0a0", spdUp: "#f0a0a0", speUp: "#f0a0a0", drain: "#78c850" };
+export const STATUS_COLOR = { wxHeal: "#78c850", wxHurt: "#f08030", sand: "#b8a038", grassy: "#78c850", love: "#f080b0", perish: "#a070c0", perished: "#a070c0", disabled: "#a0a0a0", cured: "#78c850", debris: "#c060c0", absorb: "#c060c0", heal: "#78c850", ooze: "#c060c0", cnf: "#e070b0", fatigue: "#e070b0", slp: "#a8a8d8", par: "#f8d030", brn: "#f08030", psn: "#c060c0", frz: "#98d8d8", flinch: "#ffffff", atk: "#a0b8f0", def: "#a0b8f0", spa: "#a0b8f0", spd: "#a0b8f0", spe: "#a0b8f0", atkUp: "#f0a0a0", defUp: "#f0a0a0", spaUp: "#f0a0a0", spdUp: "#f0a0a0", speUp: "#f0a0a0", drain: "#78c850" };
 
 // `A`, `B`: { key (fighter key), alpha?, shadow?, size?, nature?, effort? (effortOf), moves? (chosen), ab? (its ability,
 // abilities.js: working as in a battle with a wild one) }; `boost(move)`: the
@@ -108,7 +108,8 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
     const di = debrisIn({ ...ab[k], status: st[k].status ?? null }, typesK(k));
     if (di === "absorb") hz[k] = false; else if (di) st[k].status = statusStart[k] = di;
   }
-  const met = meet(ab.a, ab.b, ka ? "b" : kb ? "a" : null);
+  // (Forewarn, Anticipation: what each senses of the other's moves as it comes in, moves.js foresight.)
+  const met = meet(ab.a, ab.b, ka ? "b" : kb ? "a" : null, { sense: { a: foresight(movesetOf(B.key, B.moves), typesK("a")), b: foresight(movesetOf(A.key, A.moves), typesK("b")) } });
   // Mega Evolved: in with its own ability (Intimidate), then its Mega's (`megaAb`), as the games'.
   for (const [k, o] of [["a", "b"], ["b", "a"]]) {
     if (k === "a" ? ka : kb) continue; // (already Mega Evolved, the meeting before)
@@ -405,7 +406,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       if (ocSaid.length) turn.abil = [...(turn.abil ?? []), ...ocSaid];
       // Knock Off: its item gone; Wake-Up Slap wakes it, Smelling Salts cures it (abilities.js afterLanded).
       const al = landed && hp[to] > 0 ? afterLanded(move, ab[to], st[to]) : null;
-      if (al === "knock") turn.knock = true; else if (al) turn.cure = al;
+      if (al === "knock") turn.knock = true; else if (al === "sticky") turn.abil = [...(turn.abil ?? []), ...once(tag(to, ["sticky-hold"]))]; else if (al) turn.cure = al;
       // Giga Impact, Blast Burn (RECHARGE): its next turn resting (not one risen to it, 1 in 8).
       if (RECHARGE.includes(move.name) && !move.risen && !move.miss) ab[by].recharge = true;
       // Outrage (abilities.js rampageAfter): held to it 2 or 3 turns, then confused by fatigue.
@@ -430,7 +431,8 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       const re = roundEnd(ab[k], weather, rnd, st[k], { terrain: tr(), types: typesK(k) }), last = turns.at(-1);
       fed.push(...tag(k, re.said));
       // Rain Dish, Ice Body, Dry Skin, Solar Power; Grassy Terrain (abilities.js roundEnd `hp`).
-      if (re.hp && last) { hp[k] = Math.min(1, Math.max(0, hp[k] + re.hp)); ab[k].hp = hp[k]; last.ends = [...(last.ends ?? []), { k, e: re.hp < 0 ? "wxHurt" : re.grassy && !re.said.some((x) => WX_HEAL.has(x)) ? "grassy" : "wxHeal", hp: hp[k] }]; }
+      // (A sandstorm's sixteenth first: abilities.js sandChip.)
+      if (re.hp && last) { hp[k] = Math.min(1, Math.max(0, hp[k] + re.hp)); ab[k].hp = hp[k]; last.ends = [...(last.ends ?? []), { k, e: re.sand ? "sand" : re.hp < 0 ? "wxHurt" : re.grassy && !re.said.some((x) => WX_HEAL.has(x)) ? "grassy" : "wxHeal", hp: hp[k] }]; }
       if (hp[k] <= 0) continue;
       if (re.cured && last) last.ends = [...(last.ends ?? []), { k, e: "cured" }];
       if (re.perished) { hp[k] = 0; ab[k].hp = 0; if (last) last.ends = [...(last.ends ?? []), { k, e: "perished", hp: 0 }]; }
@@ -440,6 +442,11 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
     for (const k of ["a", "b"]) {
       const o = other(k), bd = hp[k] > 0 && hp[o] > 0 ? badDreams(ab[k], { status: st[o].status, ab: ab[o].ab }) : 0;
       if (bd) { hp[o] = Math.max(0, hp[o] - bd); ab[o].hp = hp[o]; fed.push(`${k}:bad-dreams`); turns.at(-1) && (turns.at(-1).left = { ...(turns.at(-1).left ?? {}), [o]: hp[o] }); }
+    }
+    // A Flame Orb or Toxic Orb: its holder burned or poisoned as the round ends, if it can be (abilities.js orbStatus).
+    for (const k of ["a", "b"]) {
+      const o = hp[k] > 0 && !st[k].status ? orbStatus({ ...ab[k], status: null }, typesK(k), weather, tr()) : null, last = turns.at(-1);
+      if (o) { st[k].status = o; if (last) last.ends = [...(last.ends ?? []), { k, e: o }]; }
     }
     const ea = [], eb = []; // (the other's Opportunist, copying a Speed Boost or Moody rise)
     const boosted = once([...tag("a", hp.a > 0 ? endTurn(ab.a, rnd, ab.b, eb) : []), ...tag("b", hp.b > 0 ? endTurn(ab.b, rnd, ab.a, ea) : []), ...tag("a", ea), ...tag("b", eb), ...fed, ...roundSaid]);
