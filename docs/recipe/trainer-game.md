@@ -22,10 +22,14 @@ with its reason; the tests (`tests/trainer.test.js`, `tests/items.test.js`) pin 
   (`newSide`: ability, health, stages) while the two face each other: `meet` (Intimidate…),
   `speedMul` (Swift Swim…, stages), `immuneTo` (the move picked again, twice at most), `onHit` (the
   games' multipliers, accuracy and crit abilities, immunities and what they give), `afterHit`
-  (Moxie, Justified…), `endTurn` (Speed Boost), `sturdyHolds`; a trainer's next one out keeps
+  (Moxie, Justified…), `onContact` (Static, Effect Spore, Cute Charm, Mummy, Perish Body, Cursed
+  Body, Poison Touch…), `selfHurt` (Rough Skin, Aftermath, Innards Out), `roundEnd` (Shed Skin,
+  Hydration, a disable's and a perish count's rounds), `endTurn` (Speed Boost), `sturdyHolds`; spars
+  (spar.js) use the same rules on the fight's rnd; a trainer's next one out keeps
   yours' stages. Shown over their heads (`fight.words`). Out of battle: the first agent's Pokémon
   leads (`lead`: Static/Magnet Pull/Flash Fire/Storm Drain/Lightning Rod/Harvest draw half the
-  walkers of their type, `lure`; Synchronize its nature on a catch half the time); Pickup and Honey
+  walkers of their type, `lure`; Synchronize its nature on a catch half the time; Cute Charm 2 in 3
+  wild ones the other gender, `charmGender`); Pickup and Honey
   Gather find a third sooner (Honey half the time); Flame Body, Magma Armor or Steam Engine on the
   strip hatch eggs twice as fast. Ability Capsule ₽1,500, Ability Patch ₽10,000 (and the Tower's
   28th floor). Simulated with the user's team: the Tower 9.25 → 9.46 floors, trainers unchanged.

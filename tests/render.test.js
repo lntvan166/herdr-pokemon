@@ -2929,3 +2929,20 @@ test("a wild fight: Download, Intrepid Sword once, Supersweet Syrup, Mirror Armo
     assert.deepEqual([dn.abil.o.st.atk, dn.abil.w.st.atk], [2, 2]);
   } finally { Math.random = realRandom; }
 });
+
+// Batch 2 of the abilities in a wild fight (abilities.js onContact, selfHurt): Toxic Debris leaving
+// poison on your side's ground; Rough Skin's chip leaving a wild one being caught a sliver.
+test("a wild fight: Toxic Debris scatters poison on yours' side; Rough Skin never knocks out one being caught", () => {
+  const realRandom = Math.random; let sd = 4242;
+  Math.random = () => ((sd = (Math.imul(sd ^ (sd >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  try {
+    // Snorlax's Tackle on a Glimmora (Toxic Debris): a physical hit, poison on yours' side.
+    const td = wildWith({ dex: 143, abil: 0, moves: ["Tackle"] }, { dex: 970, abil: 0 });
+    assert.equal(td.abil.w.ab, "toxic-debris");
+    assert.equal(td.hazard?.o, true);
+    // A Pidgey nearly down Tackles Garchomp's Rough Skin: an eighth would knock it out; a sliver left.
+    const rs = wildWith({ dex: 445, abil: 2, moves: ["Swords Dance"] }, { dex: 16, abil: 0, moves: ["Tackle"], hp: 0.05 });
+    assert.equal(rs.abil.o.ab, "rough-skin");
+    assert.equal(rs.fight?.wildRecoil?.hp, 0.01);
+  } finally { Math.random = realRandom; }
+});
