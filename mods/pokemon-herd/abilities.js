@@ -10,8 +10,8 @@
 // the games: a hit made stronger or weaker or nothing at all (Levitate, Wonder Guard, Water
 // Absorb…), who's faster (Swift Swim in the rain…), crits and accuracy, Sturdy, and stat stages
 // that last while the two face each other (Intimidate, Moxie, Speed Boost, Justified…). One that
-// needs what the mod has none of (status, switching mid-battle, held items in battle, terrain)
-// does nothing here (`works`).
+// needs what the mod has none of does nothing here (`works`). The weather and terrain abilities: the
+// battle's field (fieldIn and the rest, below).
 import { SELF_STAGES as GEN_SELF, RECOIL as GEN_RECOIL } from "./move-stages.js";
 import { SIG_SELF, SIG_RECOIL, SIG_DRAIN } from "./sig-moves.js";
 const SELF_STAGES = { ...GEN_SELF, ...SIG_SELF }, RECOIL = { ...GEN_RECOIL, ...SIG_RECOIL }; // (and the newer signature moves')
@@ -47,7 +47,7 @@ export function abilityOf(pick, slotKey = "") {
 export const megaAbility = (key) => MEGA_ABILITIES[key] ?? null;
 // (Legends: Z-A's Mega abilities, not in PokeAPI's list: their names and words here.)
 const ZA_NAMES = { "mega-sol": "Mega Sol", dragonize: "Dragonize", "piercing-drill": "Piercing Drill", eelevate: "Eelevate", "spicy-spray": "Spicy Spray" };
-const ZA_TEXTS = { "spicy-spray": "If the Pokémon is hit by an attack, the attacker is burned.",
+const ZA_TEXTS = { "mega-sol": "The Pokémon's moves and Abilities work as if the weather were harsh sunlight, whatever the weather.", "spicy-spray": "If the Pokémon is hit by an attack, the attacker is burned.",
   dragonize: "Normal-type moves become Dragon-type moves. The power of those moves is boosted a little.",
   "piercing-drill": "When the Pokémon uses a contact move on a target that is protecting itself, the move goes through the protection, dealing a quarter of its damage.",
   eelevate: "By floating in the air, the Pokémon receives full immunity to all Ground-type moves." }; // (my words for the Z-A and Champions Megas' texts; Eelevate as Levitate, Champions')
@@ -79,7 +79,7 @@ export function eggAbil(babyDex, motherSlot, rnd = Math.random) {
 
 // ---- in battle -------------------------------------------------------------------------------
 // The games' priority: +1 Quick Attack, Mach Punch, Aqua Jet…; +2 Extreme Speed (first even before
-// those). (Grassy Glide: only in Grassy Terrain, which there isn't here.)
+// those). (Grassy Glide's +1 in Grassy Terrain: not here.)
 export const PRIORITY = { "Ice Shard": 1, "Sucker Punch": 1, "Quick Attack": 1, "Mach Punch": 1, "Bullet Punch": 1, "Aqua Jet": 1, "Shadow Sneak": 1,
   "Vacuum Wave": 1, "Accelerock": 1, "Water Shuriken": 1, "Thunderclap": 1, "Extreme Speed": 2, // (first whatever the Speed)
   "Fake Out": 3, "First Impression": 2, // (moves.js ODD: only on its first turn out, abilities.js moveFails)
@@ -163,9 +163,11 @@ export function effectChance(att, move, c) {
 // Stench: a damaging move of its with no flinch of its own, 1 in 10 a flinch (Serene Grace: 2).
 export const stenchChance = (att, move, own = null) => (att?.ab === "stench" && !move?.status && own !== "flinch" ? effectChance(att, move, 0.1) : 0);
 // Abilities said as it comes in (the games' banners): Mold Breaker, Neutralizing Gas, the auras, the Ruins, Slow Start.
-const ANNOUNCED = new Set(["mold-breaker", "turboblaze", "teravolt", "fairy-aura", "dark-aura", "aura-break", "tablets-of-ruin", "sword-of-ruin", "vessel-of-ruin", "beads-of-ruin", "slow-start"]);
+const ANNOUNCED = new Set(["cloud-nine", "air-lock", "mold-breaker", "turboblaze", "teravolt", "fairy-aura", "dark-aura", "aura-break", "tablets-of-ruin", "sword-of-ruin", "vessel-of-ruin", "beads-of-ruin", "slow-start"]);
 // Trace: not these (the games' "can't be traced").
 const NO_TRACE = new Set(["trace", "neutralizing-gas", "imposter", "illusion", "receiver", "power-of-alchemy", "flower-gift", "forecast", "hunger-switch", "protosynthesis", "quark-drive", "poison-puppeteer", "embody-aspect-teal", "embody-aspect-hearthflame", "embody-aspect-wellspring", "embody-aspect-cornerstone"]);
+// Grassy Terrain halves these on one on the ground.
+const QUAKES = new Set(["Earthquake", "Bulldoze", "Magnitude"]);
 // Bulletproof: the ball and bomb moves.
 export const BALL = new Set(["Shadow Ball", "Sludge Bomb", "Energy Ball", "Focus Blast", "Aura Sphere", "Seed Bomb", "Weather Ball", "Electro Ball", "Gyro Ball", "Pyro Ball", "Bullet Seed", "Rock Blast", "Zap Cannon", "Octazooka", "Mist Ball", "Egg Bomb", "Barrage", "Magnet Bomb", "Mud Bomb", "Acid Spray", "Beak Blast", "Pollen Puff", "Syrup Bomb", "Ice Ball", "Searing Shot"]);
 // Draining moves: the share of what it dealt it heals (moves.js pickMove prefers them low; Triage +3).
@@ -188,7 +190,10 @@ const IMMUNE = {
   "volt-absorb": { type: "electric", heal: 0.25 }, "lightning-rod": { type: "electric", stage: ["spa", 1] }, "motor-drive": { type: "electric", stage: ["spe", 1] },
   "sap-sipper": { type: "grass", stage: ["atk", 1] },
 };
-const WEATHER_SPEED = { "swift-swim": ["rain", "storm"], chlorophyll: ["sunny"], "slush-rush": ["snow"] };
+const WEATHER_SPEED = { "swift-swim": ["rain", "storm"], chlorophyll: ["sunny"], "slush-rush": ["snow"], "sand-rush": ["sand"] };
+// Weather and terrain set as one comes in (meet, fieldIn below).
+export const SETS_WEATHER = { drizzle: "rain", drought: "sunny", "orichalcum-pulse": "sunny", "sand-stream": "sand", "snow-warning": "snow", "delta-stream": "wind" };
+export const SETS_TERRAIN = { "electric-surge": "electric", "hadron-engine": "electric", "grassy-surge": "grassy", "psychic-surge": "psychic", "misty-surge": "misty" };
 const NO_INTIMIDATE = new Set(["inner-focus", "oblivious", "own-tempo", "scrappy"]);
 // Abilities that do something here (the rest: their name and text in the Box, "no effect here").
 export const WORKS = new Set([
@@ -222,6 +227,9 @@ export const WORKS = new Set([
   "tera-shell", "steely-spirit", "neuroforce", "fairy-aura", "dark-aura", "aura-break", "tablets-of-ruin", "sword-of-ruin", "vessel-of-ruin", "beads-of-ruin",
   "serene-grace", "stench", "color-change", "trace", "mold-breaker", "turboblaze", "teravolt", "neutralizing-gas", "mycelium-might", "prankster", "gale-wings",
   "triage", "stall", "quick-draw", "slow-start", "truant", "queenly-majesty", "dazzling", "armor-tail", "unseen-fist", "piercing-drill",
+  // Weather and terrain (SETS_WEATHER, SETS_TERRAIN, fieldIn, weatherIn, onHit, speedMul, roundEnd, canStatus).
+  ...Object.keys(SETS_WEATHER), ...Object.keys(SETS_TERRAIN), "sand-spit", "seed-sower", "mega-sol", "cloud-nine", "air-lock", "rain-dish", "ice-body", "dry-skin",
+  "sand-force", "protosynthesis", "quark-drive", "flower-gift", "grass-pelt", "surge-surfer",
 ]);
 export const works = (key) => WORKS.has(key);
 
@@ -234,8 +242,9 @@ const clampStage = (n) => Math.max(-6, Math.min(6, n));
 // what can't) while it's in; none: Normal, its own.
 // `gear.dfs`: its Defense and Sp. Def ([def, spd], base stats: the other's Download reads them).
 // `gear.gender`: "m" | "f" (Cute Charm's infatuation: the two opposite).
+// `gear.top`: its highest stat's key (topStat: Protosynthesis, Quark Drive).
 export const newSide = (ab, hp = 1, gear = {}) => ({ ab: ab || "", hp, st: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, fire: false, item: gear.item || "", nfe: !!gear.nfe, used: false, locked: null,
-  ...(ab === "multitype" && PLATES[gear.item] ? { typeAs: PLATES[gear.item] } : {}), ...(gear.dfs ? { dfs: gear.dfs } : {}), ...(gear.gender ? { gender: gear.gender } : {}) });
+  ...(ab === "multitype" && PLATES[gear.item] ? { typeAs: PLATES[gear.item] } : {}), ...(gear.dfs ? { dfs: gear.dfs } : {}), ...(gear.gender ? { gender: gear.gender } : {}), ...(gear.top ? { top: gear.top } : {}) });
 
 // The Plates, as the games' (Gen 9): held, its type's moves ×1.2; Arceus (Multitype) holding one is
 // that type, and its Judgment too. Never knocked off Arceus.
@@ -342,7 +351,8 @@ function raise(side, stat, n, said, by = side.ab, foe = null, theirs = null) {
 // works as one comes in: Download (Attack +1 if the other's Defense is the lower, else Sp. Atk +1,
 // each with its stage: `dfs`), and, once a battle (`introUsed`), Intrepid Sword (Attack +1),
 // Dauntless Shield (Defense +1), Supersweet Syrup (the other's evasion −1).
-// Returns the abilities that showed, each side's: { a: [keys], b: [keys] }.
+// Returns the abilities that showed, each side's: { a: [keys], b: [keys] }; `weather`, `terrain`: one
+// it brought (Drizzle's "rain", Electric Surge's "electric": fieldIn).
 // `stages`: { a, b } each side's stages as they changed ([stat, n]: Intimidate's Atk −1, Defiant's
 // +2 after, net), for the words over it ("Atk↓").
 // `only` ("a" or "b"): just that one came in (the other was already out: its Intimidate isn't again).
@@ -363,6 +373,9 @@ export function meet(a, b, only = null) {
   };
   const comeIn = (x, y, sx, sy) => {
     if (ANNOUNCED.has(x.ab)) sx.push(x.ab);
+    // Drizzle, Drought, Sand Stream, the Surges…: the weather or terrain it brings (the caller's field, fieldIn).
+    if (SETS_WEATHER[x.ab]) { sx.push(x.ab); if (said.weather !== "wind") said.weather = SETS_WEATHER[x.ab]; } // (strong winds: no other weather)
+    if (SETS_TERRAIN[x.ab]) { sx.push(x.ab); said.terrain = SETS_TERRAIN[x.ab]; }
     if (x.ab === "download" && y.dfs) {
       const d = y.dfs[0] * stageMul(y.st.def), sd = y.dfs[1] * stageMul(y.st.spd);
       raise(x, d < sd ? "atk" : "spa", 1, sx, "download", y, sy);
@@ -409,15 +422,20 @@ export function megaEvolve(side, other, megaAb) {
   said.a.push(...(m.a.length ? m.a : [megaAb]));
   said.b.push(...m.b);
   said.stages = m.stages;
+  if (m.weather) said.weather = m.weather; // (Mega Charizard Y's Drought)
+  if (m.terrain) said.terrain = m.terrain;
   return said;
 }
-// Its Speed: its stage, its ability in the weather (×2).
-export function speedMul(side, weather) {
-  return stageMul(side.st.spe) * (WEATHER_SPEED[side.ab]?.includes(weather) ? 2 : 1) * (side.item === "choice-scarf" ? 1.5 : 1)
+// Its Speed: its stage, its ability in the weather (×2; Mega Sol's own sun), Surge Surfer in Electric
+// Terrain ×2, Protosynthesis or Quark Drive on its Speed ×1.5.
+export function speedMul(side, weather, terrain = null) {
+  const w = weatherFor(side, weather);
+  return stageMul(side.st.spe) * (WEATHER_SPEED[side.ab]?.includes(w) ? 2 : 1) * (side.item === "choice-scarf" ? 1.5 : 1)
+    * (side.ab === "surge-surfer" && terrain === "electric" ? 2 : 1) * (paradoxUp(side, w, terrain) === "spe" ? 1.5 : 1)
     * (side.ab === "quick-feet" && side.status ? 1.5 : side.status === "par" ? 0.5 : 1) // (paralysed: half; Quick Feet: ×1.5 instead)
     * (slowNow(side) ? 0.5 : 1); // (Slow Start: half, its first five turns)
 }
-export const fastInWeather = (side, weather) => !!WEATHER_SPEED[side.ab]?.includes(weather);
+export const fastInWeather = (side, weather) => !!WEATHER_SPEED[side.ab]?.includes(weatherFor(side, weather));
 // Whether `def`'s ability makes it immune to `move` (the attacker picks another, as the games' AI
 // would: main.js asks again, twice at most).
 // What the other side may count on (the AI, as a player would): its ability making nothing of a
@@ -427,9 +445,14 @@ export const fastInWeather = (side, weather) => !!WEATHER_SPEED[side.ab]?.includ
 // A status move its ability spares it (Insomnia on Hypnosis, Soundproof on Sing) counts too.
 // `att`: the one using it (its Mold Breaker: the other's ability nothing to it; a priority move on
 // Queenly Majesty, shown, fails).
-export function knownImmune(def, move, slots = null, att = null) {
+// `field`: { terrain, defTypes } (the terrain's rules, seen by all).
+export function knownImmune(def, move, slots = null, att = null, field = null) {
   const only = slots && new Set(slots.filter(Boolean)).size === 1;
   if (def.item === "air-balloon" && !def.used && move?.type === "ground") return true;
+  // The terrain, in plain sight (`field`: { terrain, defTypes }): Psychic's priority moves at one grounded,
+  // Electric's sleep and Misty's every status on one grounded.
+  if (field?.terrain && att && terrainStops(def, field.defTypes ?? [], att, move, field.terrain)) return true;
+  if (field?.terrain && move?.status && move.inflict && terrainBlocks(move.inflict, def, field.defTypes ?? [], field.terrain)) return true;
   if (att && breaks(att, move) && BREAKABLE.has(def.ab)) return false;
   if (att && (def.revealed || only) && majestyStops(def, att, move)) return true;
   return !!(def.revealed || only) && (immuneTo(def, move) || (!!move?.inflict && (!!statusMoveAt(def, move) || !canStatus({ status: null, ab: def.ab, confused: 0 }, move.inflict, [], move.name))));
@@ -483,7 +506,8 @@ export function accRoll(att, def, move, how = {}, rnd = Math.random, miss = !!mo
 // One hit from `att` at `def` with `move` (moves.js pickMove: its type, name, physical, stab, eff,
 // crit, miss, mul): its type (one that changes it: Pixilate…), a hit or a miss now (No Guard,
 // Compound Eyes, Hustle), and × on its damage from both abilities and their stages, or 0 (immune:
-// and what it gets from that). `how.weather`: the weather's id; `how.missRate`: the move's chance to
+// and what it gets from that). `how.weather`: the weather's id (weatherIn); `how.terrain`: the terrain's,
+// `how.attTypes`, `how.defTypes` the two's types now (on the ground or not); `how.missRate`: the move's chance to
 // miss (moves.js missOf). `rnd` for the rolls the abilities add.
 // Returns { mul, type, miss, crit, heal (to `def`, 0..1), said: { att: [keys], def: [keys] } }.
 export function onHit(att, def, move, how = {}, rnd = Math.random) {
@@ -544,6 +568,12 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   // The attacker's.
   const physical = !!move.physical;
   const atk = (k, x) => { base *= x; said.att.push(k); };
+  const wAtt = weatherFor(att, how.weather); // (Mega Sol: its own sun)
+  // Protosynthesis (sun), Quark Drive (Electric Terrain): its highest stat ×1.3 (its Attack or Sp. Atk here).
+  const upA = paradoxUp(att, wAtt, how.terrain);
+  if ((upA === "atk" && physical) || (upA === "spa" && !physical)) atk(att.ab, 1.3);
+  // A terrain (Gen 9): its type's moves ×1.3 from one on the ground (Electric, Grass, Psychic).
+  if (how.terrain && type === { electric: "electric", grassy: "grass", psychic: "psychic" }[how.terrain] && grounded(att, how.attTypes)) base *= 1.3;
   // Its Protect up: Unseen Fist's contact move through it, Piercing Drill's at a quarter (blockedBy).
   if (def.protecting && contact(att, move) && (att.ab === "unseen-fist" || att.ab === "piercing-drill")) atk(att.ab, att.ab === "piercing-drill" ? 0.25 : 1);
   if (PINCH[att.ab] === type && att.hp <= 1 / 3) atk(att.ab, 1.5);
@@ -575,7 +605,13 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
     case "toxic-boost": if (att.status === "psn" && physical) atk("toxic-boost", 1.5); break;
     case "flare-boost": if (att.status === "brn" && !physical) atk("flare-boost", 1.5); break;
     case "hustle": case "gorilla-tactics": if (physical) atk(att.ab, 1.5); break;
-    case "solar-power": if (!physical && how.weather === "sunny") atk("solar-power", 1.5); break;
+    case "solar-power": if (!physical && wAtt === "sunny") atk("solar-power", 1.5); break;
+    // In the weather or a terrain: Sand Force Rock, Ground, Steel ×1.3 in sand; Orichalcum Pulse its Attack
+    // ×4/3 in sun, Hadron Engine its Sp. Atk in Electric Terrain; Flower Gift its Attack ×1.5 in sun.
+    case "sand-force": if (how.weather === "sand" && (type === "rock" || type === "ground" || type === "steel")) atk("sand-force", 1.3); break;
+    case "orichalcum-pulse": if (physical && wAtt === "sunny") atk("orichalcum-pulse", 4 / 3); break;
+    case "hadron-engine": if (!physical && how.terrain === "electric") atk("hadron-engine", 4 / 3); break;
+    case "flower-gift": if (physical && wAtt === "sunny") atk("flower-gift", 1.5); break;
     case "steelworker": if (type === "steel") atk("steelworker", 1.5); break;
     case "transistor": if (type === "electric") atk("transistor", 1.3); break;
     case "dragons-maw": if (type === "dragon") atk("dragons-maw", 1.5); break;
@@ -626,7 +662,13 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
     case "ice-scales": if (!physical) def_("ice-scales", 0.5); break;
     case "purifying-salt": if (type === "ghost") def_("purifying-salt", 0.5); break;
     case "dry-skin": if (type === "fire") def_("dry-skin", 1.25); break;
+    case "grass-pelt": if (physical && how.terrain === "grassy") def_("grass-pelt", 1 / 1.5); break;
+    case "flower-gift": if (!physical && weatherFor(def, how.weather) === "sunny") def_("flower-gift", 1 / 1.5); break;
   }
+  const upD = paradoxUp(def, weatherFor(def, how.weather), how.terrain);
+  if ((upD === "def" && physical) || (upD === "spd" && !physical)) def_(def.ab, 1 / 1.3);
+  // On one on the ground: Misty Terrain Dragon moves ×0.5; Grassy Terrain Earthquake, Bulldoze, Magnitude ×0.5.
+  if (how.terrain && grounded(def, how.defTypes) && ((how.terrain === "misty" && type === "dragon") || (how.terrain === "grassy" && QUAKES.has(move.name)))) base *= 0.5;
   // Burned: its physical moves halved (Guts: not).
   if (att.status === "brn" && physical && att.ab !== "guts" && move.name !== "Facade") base *= 0.5; // (Facade: not halved, the games')
   if (def.ab === "marvel-scale" && def.status && physical) def_("marvel-scale", 1 / 1.5);
@@ -807,8 +849,64 @@ export const UTILITY = {
   "Rain Dance": { weather: "rain" }, "Sunny Day": { weather: "sunny" }, Sandstorm: { weather: "sand" }, Snowscape: { weather: "snow" },
 };
 export const WEATHER_TURNS = 5;
-export const WEATHER_SAY = { rain: "It started to rain!", sunny: "The sunlight turned harsh!", sand: "A sandstorm kicked up!", snow: "It started to snow!" };
+export const WEATHER_SAY = { rain: "It started to rain!", sunny: "The sunlight turned harsh!", sand: "A sandstorm kicked up!", snow: "It started to snow!", wind: "Mysterious strong winds are protecting Flying-type Pokémon!" };
 const sameWeather = (a, b) => a === b || (a === "rain" && RAINY.has(b));
+// ---- Weather and terrain, as the games' (Gen 9) ----
+// The battle's field (main.js `v.wx`/`v.terrain`, spar.js `wx`/`terrain`; a friend's battle carries both
+// in `stay`): a weather { id, left } over the strip's, and a terrain { id, left }, WEATHER_TURNS each.
+// Set as one comes in (meet → `weather`, `terrain`): Drizzle rain, Drought and Orichalcum Pulse sun,
+// Sand Stream sand, Snow Warning snow, the Surges and Hadron Engine their terrain; hit (afterHit
+// `field`), Sand Spit a sandstorm, Seed Sower Grassy Terrain. Delta Stream's strong winds ("wind")
+// blow while it's in (no other weather set meanwhile; Flying's weaknesses neutral: hitTypes).
+// Cloud Nine, Air Lock: while it's in, the weather is none for everything (weatherIn); the strip's
+// sky as it was.
+export const TERRAIN_TURNS = 5;
+export const TERRAIN_SAY = { electric: "An electric current ran across the battlefield!", grassy: "Grass grew to cover the battlefield!", psychic: "The battlefield got weird!", misty: "Mist swirled around the battlefield!" };
+export const TERRAIN_NAMES = { electric: "Electric Terrain", grassy: "Grassy Terrain", psychic: "Psychic Terrain", misty: "Misty Terrain" };
+const WIND_LEFT = 99; // (strong winds: while Delta Stream is in, not counted down)
+// A weather set (`id`) on the field `wx`: the same already, or strong winds blowing (unless it's
+// winds again), nothing new. → the field's weather.
+export function setWeather(wx, id) {
+  if (!id || wx?.id === id || (wx?.id === "wind" && id !== "wind")) return wx ?? null;
+  return { id, left: id === "wind" ? WIND_LEFT : WEATHER_TURNS };
+}
+export const setTerrain = (tr, id) => (!id || tr?.id === id ? tr ?? null : { id, left: TERRAIN_TURNS });
+// The field as one comes in (`set`: meet's { weather, terrain }): strong winds gone with Delta Stream
+// gone (`a`, `b`: the two out), then what it sets. → { wx, terrain, said: [the words of what changed] }.
+export function fieldIn(f = {}, set = {}, a = null, b = null) {
+  let wx = f.wx ?? null, terrain = f.terrain ?? null;
+  const said = [];
+  if (wx?.id === "wind" && a?.ab !== "delta-stream" && b?.ab !== "delta-stream") wx = null;
+  const w = setWeather(wx, set.weather), t = setTerrain(terrain, set.terrain);
+  if (w !== wx) said.push(WEATHER_SAY[w.id]);
+  if (t !== terrain) said.push(TERRAIN_SAY[t.id]);
+  return { wx: w, terrain: t, said };
+}
+// An exchange (a round) over: the weather and terrain a turn less (strong winds not); over: null.
+export const fieldTick = (x) => (!x || x.id === "wind" ? x ?? null : x.left - 1 > 0 ? { ...x, left: x.left - 1 } : null);
+// Cloud Nine, Air Lock out (either side's): the weather does nothing.
+export const airLocked = (a, b) => [a, b].some((s) => s?.ab === "cloud-nine" || s?.ab === "air-lock");
+// The weather as everything reckons it: the battle's (`wx`) over the strip's (`strip`), none under Cloud Nine.
+export const weatherIn = (wx, strip, a = null, b = null) => (airLocked(a, b) ? null : wx ? wx.id : strip);
+// Its own weather (Mega Sol: its moves and abilities as in the sun, whatever the weather).
+export const weatherFor = (side, weather) => (side?.ab === "mega-sol" ? "sunny" : weather);
+// On the ground (terrain touches it): not a Flying type, nor Levitate, nor on an Air Balloon. `types` its own now.
+export const grounded = (side, types = []) => !types.includes("flying") && side?.ab !== "levitate" && side?.ab !== "eelevate" && !(side?.item === "air-balloon" && !side.used);
+// A status the terrain keeps off one grounded: Electric Terrain sleep, Misty Terrain any (confusion too).
+export const terrainBlocks = (what, side, types, terrain) => !!terrain && grounded(side, types) && ((terrain === "electric" && what === "slp") || terrain === "misty");
+// Psychic Terrain: a move with priority above 0 at one grounded (a blow, a status) fails.
+export const terrainStops = (def, defTypes, att, move, terrain, pr = priorityOf(att, move)) => terrain === "psychic" && pr > 0 && !!move && !(move.status && !move.inflict) && grounded(def, defTypes);
+// The highest of its stats (Protosynthesis, Quark Drive): `stats` [hp, atk, def, spa, spd, spe] (trainer.js
+// statsFull); a tie, the first (Attack before Defense…), as the games'.
+export function topStat(stats) {
+  if (!stats) return null;
+  const ks = ["atk", "def", "spa", "spd", "spe"];
+  let best = 0;
+  for (let i = 1; i < 5; i++) if ((stats[i + 1] ?? 0) > (stats[best + 1] ?? 0)) best = i;
+  return ks[best];
+}
+// Protosynthesis in the sun, Quark Drive in Electric Terrain: its highest stat's key, else null.
+export const paradoxUp = (side, weather, terrain) => ((side?.ab === "protosynthesis" && weather === "sunny") || (side?.ab === "quark-drive" && terrain === "electric") ? side.top ?? null : null);
 // Its share of health back (Recover ½; Synthesis by the weather), before what it lacks.
 export function healShare(name, weather = null) {
   const h = UTILITY[name]?.heal;
@@ -879,22 +977,29 @@ export function moveFails(move, c = {}) {
   const u = UTILITY[n];
   if (u && (u.heal || u.rest) && c.selfHp !== undefined && c.selfHp >= 0.999) return "full";
   if (u?.rest && (c.selfStatus === "slp" || NO_REST.has(c.selfAb) || (c.selfAb === "leaf-guard" && c.weather === "sunny"))) return "rest";
-  if (u?.weather && c.weather !== undefined && sameWeather(u.weather, c.weather)) return "weather";
+  if (u?.weather && c.weather !== undefined && (sameWeather(u.weather, c.weather) || c.weather === "wind")) return "weather"; // (strong winds: no other)
+  if (u?.rest && (c.terrain === "electric" || c.terrain === "misty") && c.selfGrounded) return "rest"; // (Electric, Misty Terrain: no sleep on the ground)
   return "";
 }
 export const FAIL_SAY = { first: "But it failed!", focus: "It lost its focus and couldn't move!", awake: "But it failed!", snore: "But it failed!", resort: "But it failed!", type: "But it failed!", item: "But it failed!", damp: "Damp! It can't explode!",
-  counter: "But it failed!", majesty: "It can't use that move!", full: "Its HP is full!", rest: "But it failed!", weather: "But it failed!", protect: "It protected itself!" };
+  counter: "But it failed!", majesty: "It can't use that move!", psychic: "It's protected by the Psychic Terrain!", full: "Its HP is full!", rest: "But it failed!", weather: "But it failed!", protect: "It protected itself!" };
 // Its types as they are now: Protean's one (`typeAs`), or its own less the one Burn Up or Double
 // Shock took (`lost`; none left, typeless: every type neutral on it).
 export const typesNow = (side, types) => (side?.typeAs ? [side.typeAs] : side?.lost ? types.filter((t) => t !== side.lost) : types);
 // The types its target is hit as (trainer.js damage ctx.tt), or null for its own: the one Protean
 // made it, Burn Up's lost one gone (typesNow); Scrappy's and Mind's Eye's Normal and Fighting moves
 // hit a Ghost type as if it weren't one. `types`: the target's own.
-export function hitTypes(att, def, types, type) {
+// Strong winds (Delta Stream, `weather` "wind"): Electric, Ice and Rock moves hit a Flying type as if it
+// weren't one (its weaknesses neutral, as the games').
+export function hitTypes(att, def, types, type, weather = null) {
   let tt = def?.typeAs || def?.lost ? typesNow(def, types) : null;
   if ((att?.ab === "scrappy" || att?.ab === "minds-eye") && (type === "normal" || type === "fighting")) {
     const base = tt ?? types;
     if (base.includes("ghost")) tt = base.filter((t) => t !== "ghost");
+  }
+  if (weather === "wind" && (type === "electric" || type === "ice" || type === "rock")) {
+    const base = tt ?? types;
+    if (base.includes("flying")) tt = base.filter((t) => t !== "flying");
   }
   return tt;
 }
@@ -958,11 +1063,12 @@ export const forcedMove = (side) => side?.rampage?.move ?? side?.charging ?? nul
 export const lostTurn = (side) => { side.rampage = null; side.charging = null; };
 // `move`: the status move's name, if one gives it (a powder, a sound: who's spared).
 // `c`: { weather (Leaf Guard: none in the sun), by (the side giving it: Corrosion poisons a Poison or
-// Steel type) }.
+// Steel type), terrain (on one grounded: Electric no sleep, Misty none at all) }.
 export function canStatus(side, what, types = [], move = null, c = {}) {
   // Confused (cnf): apart from the rest (a burned one can be confused too), while it's in; Own Tempo never.
-  if (what === "cnf") return !side.confused && side.ab !== "own-tempo";
+  if (what === "cnf") return !side.confused && side.ab !== "own-tempo" && !terrainBlocks(what, side, types, c.terrain);
   if (!what || side.status) return false;
+  if (terrainBlocks(what, side, types, c.terrain)) return false; // (Electric Terrain no sleep, Misty none, on one grounded)
   if (POWDER_MOVES.has(move) && (types.includes("grass") || side.ab === "overcoat")) return false;
   if ((SOUND_MOVES.has(move) || flag({ name: move }, "s")) && side.ab === "soundproof") return false;
   if (side.ab === "leaf-guard" && c.weather === "sunny") return false;
@@ -1006,7 +1112,7 @@ const FIXED_ABILITIES = new Set(["multitype", "comatose", "schooling", "stance-c
 // up, the status ones (`o.defDown`: it fainted).
 // The attacker's, on the target still up (Shield Dust spared): Poison Touch, touching it, 3 in 10
 // poisoned; Toxic Chain, any hit, 3 in 10. Poison Puppeteer: one it poisons is confused too.
-// `o`: { landed, defDown, attTypes, defTypes, weather, rnd, attSt, defSt (who holds each one's
+// `o`: { landed, defDown, attTypes, defTypes, weather, terrain (Misty: none on one grounded), rnd, attSt, defSt (who holds each one's
 // status: the side itself unless kept apart, spar.js) }. Each status set on its holder ("slp" with
 // its turns). → { said: { att, def }, attStatus, defStatus, defCnf, infatuated, perish, disabled,
 // debris, swapped } (what happened, for the words).
@@ -1015,7 +1121,7 @@ export function onContact(att, def, move, o = {}) {
   if (!o.landed) return out;
   const rnd = o.rnd ?? Math.random, attSt = o.attSt ?? att, defSt = o.defSt ?? def, touched = contact(att, move);
   const give = (h, side, what, types, by) => {
-    if (!canStatus({ ...side, status: h.status ?? null }, what, types, null, { weather: o.weather, by })) return false;
+    if (!canStatus({ ...side, status: h.status ?? null }, what, types, null, { weather: o.weather, by, terrain: o.terrain })) return false;
     h.status = what; if (what === "slp") h.sleep = sleepTurns(rnd);
     return true;
   };
@@ -1073,8 +1179,19 @@ export const seenStatus = (side, status = side?.status) => status ?? (side?.ab =
 // The round's end, before its burn or poison: Shed Skin (1 in 3), Hydration (in rain) cure its
 // status (`st`: its holder); Cursed Body's disable a round less; Perish Body's count down (0: it
 // faints). → { said: [keys], cured (the status gone), perished }.
-export function roundEnd(side, weather = null, rnd = Math.random, st = side) {
-  const out = { said: [], cured: null, perished: false };
+// The weather and terrain then (`f`: { terrain, types (its own now) }; `out.hp`: its health's change):
+// Rain Dish (rain) and Ice Body (snow) a sixteenth back, Dry Skin an eighth back in rain and an eighth
+// lost in sun, Solar Power an eighth lost in sun (Magic Guard: none lost); Grassy Terrain a sixteenth
+// back on the ground (`grassy`). (Mega Sol: its own sun.)
+export function roundEnd(side, weather = null, rnd = Math.random, st = side, f = {}) {
+  const out = { said: [], cured: null, perished: false, hp: 0, grassy: false };
+  const w = weatherFor(side, weather), hp = side.hp ?? 1;
+  const wx = (side.ab === "rain-dish" && RAINY.has(w)) || (side.ab === "ice-body" && w === "snow") ? 1 / 16
+    : side.ab === "dry-skin" && RAINY.has(w) ? 1 / 8
+    : (side.ab === "dry-skin" || side.ab === "solar-power") && w === "sunny" && side.ab !== "magic-guard" ? -1 / 8 : 0;
+  if (wx > 0 && hp < 1) { out.hp += Math.min(wx, 1 - hp); out.said.push(side.ab); }
+  if (wx < 0) { out.hp += Math.max(wx, -hp); out.said.push(side.ab); }
+  if (f.terrain === "grassy" && grounded(side, f.types ?? []) && hp + out.hp < 1 && hp + out.hp > 0) { out.hp += Math.min(1 / 16, 1 - hp - out.hp); out.grassy = true; }
   if (st.status && ((side.ab === "hydration" && RAINY.has(weather)) || (side.ab === "shed-skin" && rnd() < 1 / 3))) {
     out.cured = st.status; st.status = null; st.sleep = 0; out.said.push(side.ab);
   }
@@ -1095,9 +1212,9 @@ export function statusEnd(side) {
   return { delta: 0, word: "" };
 }
 // A Flame Orb or Toxic Orb: it burns or poisons its holder at an exchange's end, if it can be.
-export function orbStatus(side, types = [], weather = null) {
+export function orbStatus(side, types = [], weather = null, terrain = null) {
   const what = side.item === "flame-orb" ? "brn" : side.item === "toxic-orb" ? "psn" : null;
-  return what && canStatus(side, what, types, null, { weather }) ? what : null;
+  return what && canStatus(side, what, types, null, { weather, terrain }) ? what : null;
 }
 // Sucker Punch: it fails unless the other is about to attack (it moved already, or uses a setup move,
 // an item, a switch), as the games'. `other`: the other's move this turn; `otherFirst`: it moved first.
@@ -1120,7 +1237,7 @@ export function stageBy(side, stat, n, out, o = {}) {
 // Exchange (a Fire hit), Berserk and Anger Shell (taken to half or less), Electromorphosis and Wind
 // Power (charged: abilities.js onHit); Cotton Down (any hit), Gooey and Tangling Hair (a contact
 // one) the attacker's Speed −1, even as it faints; Moxie and the like, Soul-Heart (it knocked the
-// other out). Returns { att: [keys], def: [keys], stages: { att, def } }.
+// other out). Returns { att: [keys], def: [keys], stages: { att, def }, field? { weather | terrain } (Sand Spit, Seed Sower) }.
 export function afterHit(att, def, move, r, type = move.type, rnd = Math.random) {
   const said = { att: [], def: [], stages: { att: [], def: [] } };
   if (locks(att) && !att.locked) att.locked = move.base ?? move.name; // (missed or not: it chose)
@@ -1139,6 +1256,9 @@ export function afterHit(att, def, move, r, type = move.type, rnd = Math.random)
     said.stages.att.push(...x.out); said.stages.def.push(...x.foeOut); said.att.push(...x.said); said.def.push(...x.foeSaid);
   }
   // Color Change: hit, it becomes that move's type (none it is already: `r.defTypes`, its types now).
+  // Sand Spit: a sandstorm; Seed Sower: Grassy Terrain (`field`, the caller's: setWeather, setTerrain), even as it faints.
+  if (def.ab === "sand-spit") { said.def.push("sand-spit"); said.field = { weather: "sand" }; }
+  if (def.ab === "seed-sower") { said.def.push("seed-sower"); said.field = { terrain: "grassy" }; }
   if (def.ab === "color-change" && !r.fainted && type && def.typeAs !== type && !(!def.typeAs && r.defTypes?.length === 1 && r.defTypes[0] === type)) { def.typeAs = type; said.def.push(`color-change:${type}`); }
   if (r.fainted) {
     if (att.ab === "moxie" || att.ab === "chilling-neigh") raise(att, "atk", 1, said.att, att.ab, def, said.def);
