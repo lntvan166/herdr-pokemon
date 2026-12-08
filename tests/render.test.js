@@ -2946,3 +2946,25 @@ test("a wild fight: Toxic Debris scatters poison on yours' side; Rough Skin neve
     assert.equal(rs.fight?.wildRecoil?.hp, 0.01);
   } finally { Math.random = realRandom; }
 });
+
+// Batch 3 of the abilities in a wild fight (abilities.js moldOff, meet, loafs): Mold Breaker's
+// Earthquake on a Levitate, Neutralizing Gas keeping yours' Intimidate off, a Truant loafing.
+test("a wild fight: Mold Breaker through Levitate, Neutralizing Gas, Truant", () => {
+  const realRandom = Math.random; let sd = 9090;
+  Math.random = () => ((sd = (Math.imul(sd ^ (sd >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  try {
+    // Excadrill (Mold Breaker) Earthquakes a Gastly: it lands; Levitate back after.
+    const mb = wildWith({ dex: 530, abil: 2, moves: ["Earthquake"] }, { dex: 92, abil: 0 });
+    assert.equal(mb.abil.o.ab, "mold-breaker");
+    assert.equal(mb.abil.w.ab, "levitate");
+    assert.ok(mb.fight?.dmg > 0 && mb.fight.eff === 2, "it lands, super effective");
+    // Gyarados' Intimidate on a Weezing's Neutralizing Gas: none.
+    const ng = wildWith({ dex: 130, abil: 0, moves: ["Waterfall"] }, { dex: 110, abil: 1 });
+    assert.equal(ng.abil.w.ab, "neutralizing-gas");
+    assert.deepEqual([ng.abil.o.ab, ng.abil.o.gassed, ng.abil.w.st.atk], ["", "intimidate", 0]);
+    // A wild Slaking (Truant): its first turn it moves, the loaf to come.
+    const tr = wildWith({ dex: 143, abil: 0, moves: ["Swords Dance"] }, { dex: 289, abil: 0, moves: ["Body Slam"] });
+    assert.equal(tr.abil.w.ab, "truant");
+    assert.equal(tr.abil.w.loaf, true);
+  } finally { Math.random = realRandom; }
+});
