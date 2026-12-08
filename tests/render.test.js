@@ -2888,10 +2888,11 @@ test("a wild fight: the Legend Plate's Arceus wears its Judgment's type from its
 // Batch 1 of the abilities in a wild fight (abilities.js changeStages, meet): Download and
 // Intrepid Sword (once a battle) as yours comes in, Supersweet Syrup on the wild one, Mirror Armor
 // sending Intimidate back, Dancer dancing Swords Dance too.
+let lastView = null; // (wildWith's strip: a test going on from its fight)
 const wildWith = (pick, wildPick) => {
   seed();
   setPanes({ ...H.store.get(ids.MOD).panes, p1: { jobs: 1, mega: "off", ...pick } });
-  const st = view({ rows: 1, scale: 0.75 });
+  const st = (lastView = view({ rows: 1, scale: 0.75 }));
   st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
   const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
   const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
@@ -2986,5 +2987,59 @@ test("a wild fight: Drizzle's rain, Electric Surge's terrain, kept on the encoun
     const c9 = wildWith({ dex: 54, abil: 1, moves: ["Swords Dance"] }, { dex: 279, abil: 1, hp: 0.5 });
     assert.equal(c9.abil.o.ab, "cloud-nine");
     assert.equal(c9.wx?.id, "rain");
+  } finally { Math.random = realRandom; }
+});
+
+// Batch 5 of the abilities in a wild fight and at the ball (abilities.js wimps, trapped, fetches):
+// a wild Wimpod runs off at half its health; Wobbuffet's Shadow Tag holds one that would run; Yamper's
+// Ball Fetch brings the first ball that fails back, once.
+test("a wild fight: Wimp Out runs off; Shadow Tag holds it at the ball; Ball Fetch once", () => {
+  const realRandom = Math.random; let sd = 6060;
+  const seq = () => ((sd = (Math.imul(sd ^ (sd >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  Math.random = seq;
+  // A fight, then its end (the strip's next beat well after): the view and the wild one.
+  const fought = (pick, wildPick) => {
+    const v = wildWith(pick, wildPick), st = lastView;
+    st.visit(H.agents(), {}, null, Date.now() + 20000, cx);
+    return { st, v };
+  };
+  // A ball that breaks and would run (the catch roll high, the shakes, the flee roll low).
+  const breaks = (st, v) => { const rolls = [0.9999, 0.5, 0]; Math.random = () => rolls.shift() ?? 0.5; try { st.throwAt(v); } finally { Math.random = seq; } };
+  try {
+    const wo = fought({ dex: 143, abil: 0, moves: ["Body Slam"] }, { dex: 767, abil: 0, hp: 0.6 });
+    assert.equal(wo.v.abil.w.ab, "wimp-out");
+    assert.equal(wo.v.wimped, true);
+    assert.equal(wo.v.fight, null);
+    assert.ok(wo.v.speedK > 1, "off it runs");
+    const b = H.store.get(ids.BAG_KEY); H.store.set(ids.BAG_KEY, { ...b, items: { ...b.items, "poke-ball": 10 } });
+    wo.st.throwAt(wo.v);
+    assert.equal(wo.v.throw ?? null, null, "no ball at one run off");
+    // Wobbuffet (Shadow Tag) fights a Pidgey; a ball breaks and it would run: held.
+    const tg = fought({ dex: 202, abil: 0, moves: ["Counter"] }, { dex: 16, abil: 0 });
+    assert.equal(tg.v.abil.o.ab, "shadow-tag");
+    { const b2 = H.store.get(ids.BAG_KEY); H.store.set(ids.BAG_KEY, { ...b2, items: { ...b2.items, "poke-ball": 10 } }); }
+    breaks(tg.st, tg.v);
+    assert.ok(tg.v.throw && !tg.v.throw.caught && !tg.v.throw.fled, "held there");
+    const nt = fought({ dex: 143, abil: 0, moves: ["Tackle"] }, { dex: 16, abil: 0 });
+    { const b4 = H.store.get(ids.BAG_KEY); H.store.set(ids.BAG_KEY, { ...b4, items: { ...b4.items, "poke-ball": 10 } }); }
+    breaks(nt.st, nt.v);
+    assert.ok(nt.v.throw?.fled, "no Shadow Tag: it runs");
+    // Yamper (Ball Fetch): the first ball that fails comes back; the second doesn't.
+    const bf = fought({ dex: 835, abil: 0, moves: ["Tackle"] }, { dex: 16, abil: 0 });
+    assert.equal(bf.v.abil.o.ab, "ball-fetch");
+    { const b3 = H.store.get(ids.BAG_KEY); H.store.set(ids.BAG_KEY, { ...b3, items: { ...b3.items, "poke-ball": 10 } }); }
+    const count = () => Object.entries(H.store.get(ids.BAG_KEY).items).filter(([k]) => k.endsWith("-ball")).reduce((n, [, c]) => n + c, 0);
+    const n0 = count();
+    Math.random = () => 0.9999; try { bf.st.throwAt(bf.v); } finally { Math.random = seq; }
+    assert.equal(count(), n0, "fetched back");
+    assert.equal(bf.v.fetched, true);
+    bf.st.visit(H.agents(), {}, null, Date.now() + 10000, cx);
+    Math.random = () => 0.9999; try { bf.st.throwAt(bf.v); } finally { Math.random = seq; }
+    assert.equal(count(), n0 - 1, "once an encounter");
+    // Hippowdon's Sand Stream: the sandstorm's chip never knocks out a wild one being caught.
+    const sd2 = wildWith({ dex: 450, abil: 0, moves: ["Protect"] }, { dex: 16, abil: 0, hp: 0.03, moves: ["Sand Attack"] });
+    assert.equal(sd2.abil.o.ab, "sand-stream");
+    assert.equal(sd2.wx?.id, "sand");
+    assert.ok(Math.abs(sd2.abil.w.hp - 0.01) < 1e-9, JSON.stringify([sd2.abil.w.hp, sd2.fight?.hp, sd2.fight?.left]));
   } finally { Math.random = realRandom; }
 });

@@ -72,7 +72,7 @@ import { ITEMS, STONES, loadBag, addItem, mark, PRICE, money, sell, sellPrice, v
 import { forEachSafe, logOnce } from "./safe.js";
 import { layoutTags } from "./tags.js";
 import { releasePay, releasable, SORTS, sortBox, duplicates } from "./box.js";
-import { pickMove, movesetOf, learnableOf, chosenOf, MAX_MOVES, MOVES, TOP_MOVE, powerOf, missOf, PRIORITY, DRAIN, EXCLUSIVE, NO_REPEAT, isOdd } from "./moves.js";
+import { pickMove, movesetOf, learnableOf, chosenOf, MAX_MOVES, MOVES, TOP_MOVE, powerOf, missOf, PRIORITY, DRAIN, EXCLUSIVE, NO_REPEAT, isOdd, foresight } from "./moves.js";
 import { MULTI_POWER, FIXED_MOVES, ODD_MOVES } from "./more-moves.js";
 import { SELF_STAGES as GEN_SELF, RECOIL as GEN_RECOIL, RECHARGE, CONFUSE } from "./move-stages.js";
 import { SIG_SELF, SIG_RECOIL } from "./sig-moves.js";
@@ -80,7 +80,7 @@ import { FORM_ITEM_IDS, REGION_MAPS, KEPT_ITEMS } from "./form-items.js";
 const SELF_STAGES = { ...GEN_SELF, ...SIG_SELF }, RECOIL = { ...GEN_RECOIL, ...SIG_RECOIL };
 import { MOVE_FLAGS } from "./ability-data.js";
 import { plateType, PLATE_NAMES, LEGEND_PLATE, moveFails, FAIL_SAY, typesNow, LOSES_TYPE, REACH, COUNTER, counterShare, UTILITY, useUtility, blockedBy, WEATHER_TURNS, weightOf, healShare } from "./abilities.js";
-import { priorityOf, quickOf, pranksterFails, majestyStops, moldOff, weightNow, loafs, effectChance, stenchChance, raidMove, onContact, roundEnd, loveSkip, drainSign, debrisIn, seenStatus, statusMoveAt, puppet, sheerDrops, shielded, charmGender, hitTypes, changeStages, accRoll, flinchedUp, dancer, badDreams, locks, rampageAfter, forcedMove, lostTurn, RAMPAGE, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY, confuseTurns, confusedTurn, CONFUSE_POWER, sleepTurns, abilityOf, abilityName, abilityText, rollAbil, isHidden, works, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageBy, stageWords, selfHurt, sayName, quickClaw, leftovers, lockOf, slotsOf, megaAbility, megaEvolve, suckerFails, knownImmune, CRASH, IGNORE_STAGES, CHOICE, canStatus, statusSkip, statusEnd, orbStatus, STATUS_SAY, SKIP_SAY, STATUS_NAMES_SHORT, fieldIn, fieldTick, setWeather, setTerrain, weatherIn, weatherFor, airLocked, terrainStops, grounded, topStat, SETS_WEATHER, SETS_TERRAIN, WEATHER_SAY, TERRAIN_SAY } from "./abilities.js";
+import { priorityOf, quickOf, pranksterFails, majestyStops, moldOff, weightNow, loafs, effectChance, stenchChance, raidMove, onContact, roundEnd, loveSkip, drainSign, debrisIn, seenStatus, statusMoveAt, puppet, sheerDrops, shielded, charmGender, hitTypes, changeStages, accRoll, flinchedUp, dancer, badDreams, locks, rampageAfter, forcedMove, lostTurn, RAMPAGE, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY, confuseTurns, confusedTurn, CONFUSE_POWER, sleepTurns, abilityOf, abilityName, abilityText, rollAbil, isHidden, works, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageBy, stageWords, selfHurt, sayName, quickClaw, leftovers, lockOf, slotsOf, megaAbility, megaEvolve, suckerFails, knownImmune, trapped, fetches, wimps, CRASH, IGNORE_STAGES, CHOICE, canStatus, statusSkip, statusEnd, orbStatus, STATUS_SAY, SKIP_SAY, STATUS_NAMES_SHORT, fieldIn, fieldTick, setWeather, setTerrain, weatherIn, weatherFor, airLocked, terrainStops, grounded, topStat, SETS_WEATHER, SETS_TERRAIN, WEATHER_SAY, TERRAIN_SAY } from "./abilities.js";
 import { RAID_REST, RAID_WORK, MAX_EGGS, EGG_MS, eggsOn, outbreakOfDay, outbreakAt, outbreakPick, outbreakPace, newRaid, loadRaid, raidPhase, laysEgg, raidHit, cooldownLeft, raidReward, bossPick, BOSS_SIZE, COUNTER_MS, BOSS_PUSH } from "./events.js";
 import { restSpot, roomAt, campSeats } from "./rest.js";
 import { typeOf, TYPE_ICON, TYPES, TYPE_COLOR, typeText, typeLabel } from "./types.js";
@@ -2302,9 +2302,12 @@ export default class PokemonHerd extends View {
         return true;
       }
       v.fight = null;
+      // Wimp Out, Emergency Exit: hit to half its health or less, it runs off (as after a tease), out
+      // of the battle and past catching, as the games' wild one (abilities.js wimps).
+      if (v.wimped && !v.raid) { v.speedK = FLEE_SPEED; v.fleeUntil = now + 2500; v.halt = null; }
       // Left asleep (its turns to sleep yet): it lies still where it was hit till it wakes, as the
       // games' (balls thrown meanwhile: one of its turns each). A raid's boss: as before.
-      if (!v.raid && v.pick.status === "slp") { // (0 turns left: still asleep, it wakes on its next turn: a ball)
+      else if (!v.raid && v.pick.status === "slp") { // (0 turns left: still asleep, it wakes on its next turn: a ball)
         v.halt = { kind: "slp", x: fx.x, at: now, until: now + SLEEP_HALT_MS, icon: ICON.nap };
         return true;
       }
@@ -3132,7 +3135,7 @@ export default class PokemonHerd extends View {
   // A ball thrown at the visitor (the best one for it in the Bag): it stops, the ball shakes.
   throwAt(v) {
     // Not one already gone (a click on an old element of it): the ball would be spent for nothing.
-    if (v !== this.visitor || v.throw || v.fight || !v.start || v.trainer) return; // a trainer's: not to be caught
+    if (v !== this.visitor || v.throw || v.fight || !v.start || v.trainer || v.wimped) return; // a trainer's: not to be caught (one run off by Wimp Out: gone)
     const ball = ballFor(bag().items, v.pick, shared(BALL_KEY));
     if (!ball) return;
     // The Berry set in the Bag goes first, while there are some (none for a Master Ball: no need).
@@ -3151,6 +3154,12 @@ export default class PokemonHerd extends View {
     // and asleep, it can't run off.)
     if (v.halt?.kind === "slp") v.throw.fled = false;
     else if (v.halt) { v.halt = null; v.pick.asleep = false; }
+    // Yours last in to fight it (abilities.js trapped, fetches): Shadow Tag, Arena Trap hold it there (not
+    // one with Run Away); Ball Fetch brings the first ball that fails back to the Bag, once an encounter.
+    const own = v.abil?.o, ownMon = v.abil ? this.mons[v.abil.own] : null;
+    const trap = v.throw.fled && !v.throw.caught ? trapped(own, v.abil?.w, typesNow(v.abil?.w, typesOf(fighterKey(v.pick.dex, { form: v.pick.form })))) : "";
+    if (trap) { v.throw.fled = false; if (ownMon) this.note(ownMon, `${abilityName(trap)}! It can't escape!`, now, 2500); }
+    if (!v.throw.caught && fetches(own, v.fetched)) { v.fetched = true; saveBag(addItem(bag(), ball, 1)); if (ownMon) this.note(ownMon, `Ball Fetch! ${ITEMS[ball].name} back`, now, 2500); }
     // Caught: into the Box now, as the ball decides it; the shakes are only for show (the strip
     // could drop the visitor meanwhile: an update reloading it, the window narrowed, Visitors off).
     if (v.throw.caught) { v.throw.saved = true; this.caught(v); }
@@ -4478,7 +4487,9 @@ export default class PokemonHerd extends View {
       const v = this.visitor;
       const pk = ids[drop.addr];
       let hp = Number.isFinite(v.pick.hp) ? v.pick.hp : 1;
-      if (now < (dm.restUntil ?? 0)) {
+      if (v.wimped) {
+        this.note(dm, "💨", now, 2500); // (run off by Wimp Out: out of the battle)
+      } else if (now < (dm.restUntil ?? 0)) {
         this.note(dm, "💫", now, 2500);
       } else if (v.trainer?.tower && towerNow().run?.out.includes(list[dj].pane)) {
         this.note(dm, "🗼 out of this climb", now, 2500); // fainted once in it: out till it ends
@@ -4549,9 +4560,11 @@ export default class PokemonHerd extends View {
         const cameIn = { o: false, w: false }; // (Toxic Debris' poison on its side's ground: the one coming in)
         const fieldSet = {}; // (the weather or terrain one brought as it came in: Drizzle, Electric Surge; abilities.js fieldIn)
         const setBy = (m) => { if (m?.weather) fieldSet.weather = m.weather; if (m?.terrain) fieldSet.terrain = m.terrain; };
+        // Forewarn, Anticipation: what each senses of the other's moves as it comes in (moves.js foresight).
+        const sense = () => ({ sense: { a: foresight(movesetOf(wildKey, v.pick.moves), typesNow(v.abil.o, typesOf(ownKey))), b: foresight(movesetOf(ownKey, chosenFor(pk, ownKey)), typesNow(v.abil.w, typesOf(wildKey))) } });
         if (!v.abil) {
           v.abil = { own: drop.addr, idx: idxNow, o: introIn(newSide(ownAb, 1, ownGear), "o"), w: introIn(newSide(wildAb, 1, wildGear), "w") };
-          const m0 = meet(v.abil.o, v.abil.w); setBy(m0);
+          const m0 = meet(v.abil.o, v.abil.w, null, sense()); setBy(m0);
           words.meetOwn.push(...O(m0.a)); words.meetWild.push(...W(m0.b)); meetStages.own.push(...m0.stages.a); meetStages.wild.push(...m0.stages.b);
         } else if (v.abil.own !== drop.addr) {
           // Another of yours in: theirs keeps its stages (Moxie's, Speed Boost's) and its Intimidate
@@ -4574,7 +4587,7 @@ export default class PokemonHerd extends View {
           if (fresh) { v.abil.idx = idxNow; v.abil.w = introIn(newSide(wildAb, 1, wildGear), "w"); cameIn.w = true; }
           else v.abil.w.infatuated = false; // (in love with the one that left: no more)
           // (Theirs still in, not new: only yours comes in, its Intimidate and the like not again.)
-          const m0 = meet(v.abil.o, v.abil.w, fresh ? null : "a"); setBy(m0);
+          const m0 = meet(v.abil.o, v.abil.w, fresh ? null : "a", sense()); setBy(m0);
           words.meetOwn.push(...O(m0.a)); words.meetWild.push(...W(m0.b)); meetStages.own.push(...m0.stages.a); meetStages.wild.push(...m0.stages.b);
         } else if (v.abil.idx !== (v.trainer?.idx ?? -1)) {
           // The trainer's next one out, yours still in: yours keeps its stages (Moxie's); only the
@@ -4582,7 +4595,7 @@ export default class PokemonHerd extends View {
           v.abil.idx = v.trainer?.idx ?? -1;
           v.abil.w = introIn(newSide(wildAb, 1, wildGear), "w"); cameIn.w = true;
           v.abil.o.infatuated = false; // (in love with the one that fell: no more)
-          const m0 = meet(v.abil.o, v.abil.w, "b"); setBy(m0);
+          const m0 = meet(v.abil.o, v.abil.w, "b", sense()); setBy(m0);
           words.meetOwn.push(...O(m0.a)); words.meetWild.push(...W(m0.b)); meetStages.own.push(...m0.stages.a); meetStages.wild.push(...m0.stages.b);
         }
         v.abil.okey = ownKey; // (the one in: a switch's move is chosen against it, prevIn)
@@ -4921,10 +4934,12 @@ export default class PokemonHerd extends View {
           const a1 = afterHit(so, sw, om, { ...r1, fainted: hit.fainted, before: sw.hp, after: hit.hp, defTypes: typesNow(sw, wildTypesSt) }, r1.type);
           words.hit.push(...O(a1.att), ...W(a1.def));
           if (a1.field) fieldHit(a1.field, "wild"); // (Sand Spit, Seed Sower)
+          // Wimp Out, Emergency Exit (a wild one): taken to half or less, it runs off after this blow (abilities.js wimps).
+          if (!v.trainer && !v.raid && wimps(sw, so, om, sw.hp, hit.hp, hit.fainted)) { v.wimped = true; words.hit.push(`w:${sw.ab}`); }
           moveStages(om, r1, hit, a1, sw, "hit");
           // Knock Off: its item gone; Wake-Up Slap wakes it; Smelling Salts cures it (abilities.js afterLanded).
           const al1 = !r1.miss && r1.mul > 0 && hit.eff > 0 && !hit.fainted ? afterLanded(om, sw, sw) : null;
-          if (al1) stageSaid.hit.push(LANDED_SAY[al1]);
+          if (al1 === "sticky") words.hit.push("w:sticky-hold"); else if (al1) stageSaid.hit.push(LANDED_SAY[al1]); // (Sticky Hold: its item stays, its name said)
           const dealt1 = Math.max(0, sw.hp - hit.hp);
           if (dealt1 > 0) tookWild = { dmg: dealt1, physical: !!om.physical };
           sw.hp = hit.hp;
@@ -5015,7 +5030,7 @@ export default class PokemonHerd extends View {
           if (a2.field) fieldHit(a2.field, "own");
           moveStages(wm, r2, back, a2, so, "back");
           const al2 = !r2.miss && r2.mul > 0 && back.eff > 0 && !back.fainted ? afterLanded(wm, so, so) : null;
-          if (al2) stageSaid.back.push(LANDED_SAY[al2]);
+          if (al2 === "sticky") words.back.push("o:sticky-hold"); else if (al2) stageSaid.back.push(LANDED_SAY[al2]);
           const dealt2 = Math.max(0, ownBefore - back.hp);
           if (dealt2 > 0) tookOwn = { dmg: dealt2, physical: !!wm.physical };
           if (RECHARGE.includes(wm.name) && !wm.risen && !r2.miss) sw.recharge = true;
@@ -5038,7 +5053,7 @@ export default class PokemonHerd extends View {
         const costSaid = { own: [], wild: [] }; // (Recoil!, Life Orb, Rocky Helmet, Shell Bell: over the one it touched)
         const hpStart = { own: so.hp, wild: sw.hp }; // (hurt already this exchange: Assurance)
         if (wildFirst) { theirs(); if (!switched && !back?.fainted && !wildRecoil?.fainted) mine(); }
-        else { if (!switched) mine(); if (!hit.fainted && !ownRecoil?.fainted) theirs(); }
+        else { if (!switched) mine(); if (!hit.fainted && !ownRecoil?.fainted && !v.wimped) theirs(); } // (run off by Wimp Out: no move of its)
         so.protecting = sw.protecting = false; // (Protect: this exchange only)
         v.wx = fieldTick(v.wx); v.terrain = fieldTick(v.terrain); // (the battle's weather and terrain, an exchange less; over: the strip's again)
         if ((sw.status ?? null) !== st0.wild) given.wild = sw.status;
@@ -5065,6 +5080,7 @@ export default class PokemonHerd extends View {
           if (re.hp) {
             dh = re.hp < 0 && k === "wild" && !v.trainer ? -Math.min(-re.hp, Math.max(0, side.hp - 0.01)) : re.hp;
             side.hp = clamp(side.hp + dh, 0, 1);
+            if (re.sand) costSaid[k].push("Buffeted by the sandstorm!");
             if (re.grassy) costSaid[k].push("Grassy Terrain! Healed!");
             if (side.hp <= 0.001) return dh;
           }
