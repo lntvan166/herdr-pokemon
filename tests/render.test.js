@@ -2231,6 +2231,45 @@ test("Choose moves: chips first, then the exchange with the one picked", async (
   await new Promise((r) => setTimeout(r, 300)); // (off again for the tests after)
 });
 
+
+// Cursed Body's disable, as the games: Choose moves never offers the disabled one (its only one: no
+// chips, Struggle); a Choice-locked one whose move is disabled Struggles, in a trainer's battle too.
+test("Choose moves and a disabled move: not offered; locked into it, Struggle", async () => {
+  seed();
+  H.store.set(`${ids.MOD}-settings`, { v: 1, chooseMoves: true });
+  await new Promise((r) => setTimeout(r, 300)); // (settings are read again after 250 ms)
+  setPanes({ ...H.store.get(ids.MOD).panes, p1: { dex: 445, jobs: 3, moves: ["Dragon Claw", "Earthquake"] } });
+  const st = view({ rows: 1, scale: 0.75 });
+  st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+  const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+  const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+  st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+  st.trainerArt = { ace: { custom: true, standL: "a.png", walkL: "a.png", standR: "b.png", walkR: "b.png", w: 30, h: 60 } };
+  st.tick(cx);
+  const side = () => ({ ab: "", hp: 1, st: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, item: "", locked: null });
+  const meet = (id, o) => {
+    const now = Date.now();
+    st.visitor = { id, pick: { dex: 143, hp: 1, abil: 0, trainer: true, moves: ["Amnesia"] }, dir: "l", row: 0, from: 800, to: 799, start: now - 9000, dur: 1000, x: 800, purse: 0,
+      halt: { kind: "trainer", x: 800, at: now, until: now + 60000, icon: "❗", face: "L" },
+      trainer: { cls: "ace", title: "Ace Trainer", name: "Mia", team: [{ dex: 143, moves: ["Amnesia"] }], idx: 0, waited: true },
+      abil: { own: "t1", idx: 0, o: { ...side(), ...o }, w: side() } };
+    Object.assign(st.mons.t1, { x: 760, moving: false, react: null, restUntil: 0, battleUntil: 0, sparNotes: [], hp: 1, hpAt: Date.now() });
+    st.dropAt = { addr: "t1", dizzy: false };
+    st.tick(cx);
+    return st.visitor;
+  };
+  const v1 = meet("trdis1", { disabled: { move: "Dragon Claw", left: 3 } });
+  assert.deepEqual(v1.trainer.choosing?.moves.map((m) => m.name), ["Earthquake"], "the disabled one not offered");
+  const v2 = meet("trdis2", { item: "choice-band", locked: "Dragon Claw", disabled: { move: "Dragon Claw", left: 3 } });
+  assert.ok(!v2.trainer.choosing, "nothing to choose");
+  assert.equal(v2.fight?.ownMove?.name, "Struggle");
+  assert.equal(v2.abil.o.locked, "Dragon Claw", "its lock kept");
+  assert.ok(v2.fight.ownRecoil?.hp <= 0.75 + 1e-9, `its recoil (${v2.fight.ownRecoil?.hp})`);
+  const real = Date.now;
+  try { for (const t of [v2.fight.at, v2.fight.hitAt, v2.fight.until]) { Date.now = () => t; st.render(cx); } } finally { Date.now = real; } // (drawn: a typeless move)
+  H.store.set(`${ids.MOD}-settings`, {});
+  await new Promise((r) => setTimeout(r, 300)); // (off again for the tests after)
+});
 // Sucker Punch into a Swords Dance fails (the games'): no damage on it, "But it failed!".
 test("a trainer's battle: Sucker Punch fails on a setup move", () => {
   seed();

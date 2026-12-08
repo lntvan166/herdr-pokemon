@@ -166,6 +166,36 @@ test("a disabled move (Cursed Body) is never picked while it lasts", () => {
   for (let s = 1; s < 30; s++) assert.notEqual(pickMove("25", "143", seeded(s), { moves: ["Thunderbolt", "Quick Attack"], disabled: "Thunderbolt" }).name, "Thunderbolt");
 });
 
+// A disabled move can't be used, as the games: one Choice-locked or rampaging into it, or with no
+// other, uses Struggle (typeless, 50, a quarter of its health back on it).
+test("a disabled move: Choice-locked, rampaging or its only move, it uses Struggle", () => {
+  const lk = pickMove("445", "354", seeded(1), { moves: ["Dragon Claw", "Earthquake"], lock: "Dragon Claw", disabled: "Dragon Claw" });
+  assert.deepEqual([lk.name, lk.type, lk.power, lk.eff, lk.struggle], ["Struggle", "typeless", 50, 1, true]);
+  assert.equal(pickMove("149", "143", seeded(2), { moves: ["Outrage", "Fire Punch"], force: "Outrage", disabled: "Outrage" }).name, "Struggle");
+  assert.equal(pickMove("25", "143", seeded(3), { moves: ["Thunderbolt"], disabled: "Thunderbolt" }).name, "Struggle");
+  assert.equal(pickMove("25", "143", seeded(3), { moves: ["Thunderbolt"], disabled: "Thunderbolt", ai: true, dmgOf: () => 0.3 }).name, "Struggle");
+  assert.equal(pickMove("25", "94", seeded(3), { moves: ["Thunderbolt"], disabled: "Thunderbolt" }).eff, 1, "typeless: neutral on anything");
+  assert.equal(immuneTo(side("wonder-guard"), lk), false, "Struggle hits Wonder Guard");
+  assert.ok(contact(side(""), lk), "it touches");
+  // (Not disabled: its lock's move, as before; another disabled: its lock's all the same.)
+  const plain = pickMove("445", "354", seeded(1), { moves: ["Dragon Claw", "Earthquake"], lock: "Dragon Claw", disabled: "Earthquake" });
+  assert.equal(plain.base ?? plain.name, "Dragon Claw");
+});
+
+test("a spar: a Choice-locked one whose move is disabled Struggles, a quarter of its health back on it, its lock kept", () => {
+  const ab = { ...newSide("", 1, { item: "choice-band" }), locked: "Dragon Claw", disabled: { move: "Dragon Claw", left: 3 } };
+  const r = sparTurns({ key: "445", moves: ["Dragon Claw", "Earthquake"], ab: "", held: "choice-band" }, { key: "143", moves: ["Amnesia"], ab: "" }, seeded(1), (m) => m, null, { rounds: 1, stay: { a: { st: { stage: {} }, ab } } });
+  const t = r.turns.find((x) => x.by === "a" && x.move);
+  assert.equal(t?.move?.name, "Struggle", JSON.stringify(t?.move));
+  assert.ok(r.hp.a <= 0.75 + 1e-9, `its recoil (${r.hp.a})`);
+  assert.equal(r.stay.a.ab.locked, "Dragon Claw", "Struggle never locks it");
+  // Rampaging (Outrage) into a disabled move: Struggle, the rampage over.
+  const ra = { ...newSide(""), rampage: { move: "Outrage", left: 2 }, disabled: { move: "Outrage", left: 3 } };
+  const r2 = sparTurns({ key: "149", moves: ["Outrage", "Fire Punch"], ab: "" }, { key: "143", moves: ["Amnesia"], ab: "" }, seeded(2), (m) => m, null, { rounds: 1, stay: { a: { st: { stage: {} }, ab: ra } } });
+  assert.equal(r2.turns.find((x) => x.by === "a" && x.move)?.move?.name, "Struggle");
+  assert.ok(!r2.stay.a.ab.rampage, "the rampage over");
+});
+
 test("Sheer Force: no rise of its own from an added effect (Flame Charge); Close Combat's cost all the same", () => {
   const sf = side("sheer-force"); afterHit(sf, side(""), { name: "Flame Charge", type: "fire" }, { mul: 1 });
   assert.equal(sf.st.spe, 0);

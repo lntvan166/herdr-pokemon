@@ -8,7 +8,7 @@ import { EXTRA_SIDE } from "./more-moves.js";
 import { SIG_SIDE } from "./sig-moves.js";
 import { damage, moveHow, DAMAGE_SCALE, speedOf, typesOf as typesOfKey, hpRatio, gameDamage, statsFull } from "./trainer.js";
 import { RECHARGE, CONFUSE } from "./move-stages.js";
-import { pickMove, PRIORITY, DRAIN, missOf, powerOf, movesetOf, foresight } from "./moves.js";
+import { pickMove, struggle, CRIT, PRIORITY, DRAIN, missOf, powerOf, movesetOf, foresight } from "./moves.js";
 import { priorityOf, quickOf, pranksterFails, majestyStops, moldOff, weightNow, loafs, effectChance, stenchChance, sayName, onContact, roundEnd, loveSkip, drainSign, debrisIn, seenStatus, statusMoveAt, puppet, sheerDrops, shielded, statusEnd, changeStages, accRoll, flinchedUp, dancer, hitTypes, badDreams, locks, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageWords, selfHurt, quickClaw, leftovers, lockOf, BATTLE_ITEMS, stageBy, megaEvolve, suckerFails, knownImmune, slotsOf, CHOICE, canStatus, sleepTurns, statusSkip, confuseTurns, confusedTurn, CONFUSE_POWER, rampageAfter, forcedMove, lostTurn, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY, moveFails, FAIL_SAY, typesNow, LOSES_TYPE, COUNTER, counterShare, UTILITY, useUtility, blockedBy, WEATHER_TURNS, weightOf, fieldIn, fieldTick, setWeather, setTerrain, weatherIn, weatherFor, airLocked, terrainStops, grounded, topStat, orbStatus, keyNow, formIn, formMove, formEnd, formWeather, gulpAfter } from "./abilities.js";
 import { battleBoost, sizeMiss } from "./weather.js";
 
@@ -197,7 +197,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       if (ab[by(to)].recharge) return { name: "", type: "normal", status: true, stages: [], resting: true };
       const force = forcedMove(ab[by(to)]);
       const me = by(to);
-      if (force) { const m = boostIn(pickMove(X.key, Y.key, rnd, { ...how(X, Y, to), force }), me); if (m.name === force) return m; }
+      if (force) { const m = boostIn(pickMove(X.key, Y.key, rnd, { ...how(X, Y, to), force }), me); if (m.name === force || m.struggle) return m; } // (its move disabled: Struggle, the rampage over)
       let m = boostIn(pickMove(X.key, Y.key, rnd, how(X, Y, to)), me); for (let n = 0; n < 2 && how(X, Y, to).immune(m); n++) m = boostIn(pickMove(X.key, Y.key, rnd, how(X, Y, to)), me); return m; };
     const moves = { a: pick(A, B, "b"), b: pick(B, A, "a") };
     // (Prankster, Gale Wings, Triage: abilities.js priorityOf; Quick Claw, Quick Draw, Stall: quickOf.)
@@ -245,6 +245,8 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       // Infatuated (Cute Charm): one time in two its move lost (abilities.js loveSkip).
       if (loveSkip(ab[by], rnd)) { turns.push({ by, skip: "love", ...wk, ...(cf === "end" ? { snap: true } : {}) }); continue; }
       Object.assign(ab[by], kept0); // (it moves: still held)
+      // Its move disabled since it was chosen: it can't be used, Struggle in its place (as the games).
+      if (ab[by].disabled && !moves[by].struggle && !moves[by].resting && (moves[by].base ?? moves[by].name) === ab[by].disabled.move) moves[by] = boostIn(struggle(rnd() < CRIT), by);
       undo = moldOff(ab[by], ab[to], moves[by]);
       const snap = cf === "end"; // (said before its move, as a woken one's)
       const pre = { ...wk, ...(snap ? { snap } : {}) };

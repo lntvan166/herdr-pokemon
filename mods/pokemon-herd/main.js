@@ -72,7 +72,7 @@ import { ITEMS, STONES, loadBag, addItem, mark, PRICE, money, sell, sellPrice, v
 import { forEachSafe, logOnce } from "./safe.js";
 import { layoutTags } from "./tags.js";
 import { releasePay, releasable, SORTS, sortBox, duplicates } from "./box.js";
-import { pickMove, movesetOf, learnableOf, chosenOf, MAX_MOVES, MOVES, TOP_MOVE, powerOf, missOf, PRIORITY, DRAIN, EXCLUSIVE, NO_REPEAT, isOdd, foresight } from "./moves.js";
+import { pickMove, struggle, CRIT, movesetOf, learnableOf, chosenOf, MAX_MOVES, MOVES, TOP_MOVE, powerOf, missOf, PRIORITY, DRAIN, EXCLUSIVE, NO_REPEAT, isOdd, foresight } from "./moves.js";
 import { MULTI_POWER, FIXED_MOVES, ODD_MOVES } from "./more-moves.js";
 import { SELF_STAGES as GEN_SELF, RECOIL as GEN_RECOIL, RECHARGE, CONFUSE } from "./move-stages.js";
 import { SIG_SELF, SIG_RECOIL } from "./sig-moves.js";
@@ -3645,8 +3645,10 @@ export default class PokemonHerd extends View {
     // (Its form now, Imposter's the other's moves; theirs as it's shown: its form's types, Illusion's.)
     const inNow = v.abil?.own === drop.addr ? v.abil.o : null, wNow = v.abil?.w && (v.abil.idx ?? -1) === (v.trainer?.idx ?? -1) ? v.abil.w : null;
     const seenKey = wNow?.illusion ? wNow.illusion.dex : keyNow(wNow, wildKey);
-    const known = (inNow?.moves ? movesetOf(keyNow(inNow, key), inNow.moves) : movesetOf(key, chosenFor(pk, key))).filter((m) => !lock || m.name === lock), fresh = known.filter((m) => !(NO_REPEAT.has(m.name) && m.name === last));
+    // (Its move disabled, Cursed Body's: not offered; nothing left, no choice: it Struggles, as the games.)
+    const known = (inNow?.moves ? movesetOf(keyNow(inNow, key), inNow.moves) : movesetOf(key, chosenFor(pk, key))).filter((m) => (!lock || m.name === lock) && m.name !== inNow?.disabled?.move), fresh = known.filter((m) => !(NO_REPEAT.has(m.name) && m.name === last));
     const set = fresh.length ? fresh : known;
+    if (!set.length) return false;
     tr.choosing = { addr: drop.addr, at: now, until: now + CHOOSE_MS, drop: { ...drop }, moves: set.map((m) => ({ name: m.name, type: m.type, physical: m.physical, status: !!m.status, eff: m.status ? 1 : v.abil?.w && knownImmune(v.abil.w, m, slotsOf(v.pick.dex, v.pick.form)) ? 0 : effectOn(m.type, seenKey) })) }; // (×0 too for an ability it's shown: Levitate)
     tr.nextAt = null;
     // It's the one fighting from now: it steps off to its battle's spot (fightGap: as the exchange
@@ -4754,7 +4756,7 @@ export default class PokemonHerd extends View {
         // Setup moves (Swords Dance): each one's stages, health, its first turn facing this one.
         // (Held to a move, abilities.js forcedMove: Outrage's rampage, that one.)
         // (Illusion: yours sees the one it looks like, its types.)
-        let om = moveAt(ownKey, wildKey, so, { ...(sw.typeAs ? { targetTypes: [sw.typeAs] } : sw.illusion ? { targetTypes: typesOf(sw.illusion.dex) } : {}), selfTypes: typesNow(so, ownTy), held: so.item, targetSize: v.pick.size, moves: drop.move && !forcedMove(so) ? [drop.move] : ownMoves(), weather: weatherFor(so, weather), lock: lockOf(so), force: forcedMove(so), last: so.last, disabled: so.disabled?.move, immune: (m) => knownImmune(sw, m, slotsOf(v.pick.dex, v.pick.form), so, { terrain, defTypes: typesNow(sw, wildTypesSt) }), prio: (m) => priorityOf(so, m), // (Choose moves: the one you picked)
+        let om = moveAt(ownKey, wildKey, so, { ...(sw.typeAs ? { targetTypes: [sw.typeAs] } : sw.illusion ? { targetTypes: typesOf(sw.illusion.dex) } : {}), selfTypes: typesNow(so, ownTy), held: so.item, targetSize: v.pick.size, moves: drop.move && !forcedMove(so) && drop.move !== so.disabled?.move ? [drop.move] : ownMoves() /* (the one picked disabled since: the AI's, or Struggle) */, weather: weatherFor(so, weather), lock: lockOf(so), force: forcedMove(so), last: so.last, disabled: so.disabled?.move, immune: (m) => knownImmune(sw, m, slotsOf(v.pick.dex, v.pick.form), so, { terrain, defTypes: typesNow(sw, wildTypesSt) }), prio: (m) => priorityOf(so, m), // (Choose moves: the one you picked)
           ai: true, dmgOf: (m) => (COUNTER[m.name] ? counterGuess(m, sw, wildSet, dmgOnOwn, ownHpNow, hpRatio(ownKey, wildKey), spWild > spOwn) : dmgOnWild(guessOwn(m))), targetHp: hp, slower: spWild > spOwn, threatened: wildSet.some((m) => !m.status && dmgOnOwn(m) >= ownHpNow),
           selfAb: so.ab, protectRun: so.protectRun ?? 0, foeIdle: !willHurt(sw), foeLast: wildSet.find((m) => m.name === sw.last) ?? null,
           stages: so.st, selfHp: ownHpNow, first: !so.turns, targetStatus: sw.status, targetConfused: sw.confused ?? 0, selfStatus: so.status ?? null,
@@ -4938,7 +4940,9 @@ export default class PokemonHerd extends View {
           }
           // Infatuated (Cute Charm): one time in two its move lost (abilities.js loveSkip).
           if (loveSkip(so)) { ownIdle = true; setupSaid.own = "It's immobilized by love!"; return; }
-          Object.assign(so, kept0); so.last = om.name; // (it moves: still held; Gigaton Hammer not again next turn)
+          Object.assign(so, kept0);
+          if (so.disabled && !om.struggle && (om.base ?? om.name) === so.disabled.move) om = boostIn(struggle(Math.random() < CRIT), so); // (disabled since it was chosen: Struggle, as the games)
+          so.last = om.name; // (it moves: still held; Gigaton Hammer not again next turn)
           { const fm = formMove(so, om); if (fm.length) { words.hit.push(...O(fm)); reKey(); lookCheck("ownMove"); } } // (Stance Change: Blade as it uses a damaging move)
           if (!UTILITY[om.name]?.protect) so.protectRun = 0; // (Protect again in a row: less likely, abilities.js useUtility)
           if (!(so.movesUsed ?? []).includes(om.name)) so.movesUsed = [...(so.movesUsed ?? []), om.name]; // (Last Resort's count)
@@ -5048,7 +5052,9 @@ export default class PokemonHerd extends View {
               back = { hp: so.hp, dmg: 0, strong: false, eff: 1, text: "", fainted: false, setup: true }; return;
             } }
           if (loveSkip(sw)) { wildIdle = true; setupSaid.wild = "It's immobilized by love!"; back = { hp: so.hp, dmg: 0, strong: false, eff: 1, text: "", fainted: false, setup: true }; return; }
-          Object.assign(sw, kept0); sw.last = wm.name;
+          Object.assign(sw, kept0);
+          if (sw.disabled && !wm.struggle && (wm.base ?? wm.name) === sw.disabled.move) wm = boostIn(struggle(Math.random() < CRIT), sw); // (disabled since it was chosen: Struggle, as the games)
+          sw.last = wm.name;
           { const fm = formMove(sw, wm); if (fm.length) { words.back.push(...W(fm)); reKey(); lookCheck("wildMove"); } }
           if (!UTILITY[wm.name]?.protect) sw.protectRun = 0;
           if (!(sw.movesUsed ?? []).includes(wm.name)) sw.movesUsed = [...(sw.movesUsed ?? []), wm.name];

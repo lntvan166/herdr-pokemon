@@ -344,15 +344,22 @@ const BEST_ROLL = 1 / 0.925;
 const TYPE_ORDER = Object.keys(MOVES);
 export const judgedType = (types) => TYPE_ORDER.reduce((best, t) => (effectOnTypes(t, types) > effectOnTypes(best, types) ? t : best), "normal");
 
+// Struggle, as the games' (Gen 9): typeless (neutral on anything), physical, 50, touching, a quarter
+// of its own health back on it (abilities.js selfHurt); used only when nothing it knows can be (a
+// disabled move it's held to, or its only one: pickMove). Never locks a Choice item.
+export const struggle = (crit = false) => ({ type: "typeless", name: "Struggle", physical: true, ultimate: false, crit, miss: false, stab: false, power: 50, mul: crit ? CRIT_HIT : 1, eff: 1, missRate: 0, struggle: true });
 export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   // A Choice item: only the move it chose first (`how.lock`) while it stays in. `how.force`: the one
   // it must use (a rampage's, a two-turn move's hit: abilities.js forcedMove), as it is, not risen.
   // `how.last`: its move the turn before (Gigaton Hammer, Blood Moon: never twice in a row, NO_REPEAT).
   const all = movesetOf(attacker, how.moves), forced = how.force ? all.filter((m) => m.name === how.force) : [];
   const locked = how.lock ? all.filter((m) => m.name === how.lock) : [];
-  // `how.disabled`: a move it can't use now (Cursed Body's disable: abilities.js onContact).
-  const fresh = (l) => { const ok = l.filter((m) => !(NO_REPEAT.has(m.name) && m.name === how.last) && m.name !== how.disabled); return ok.length ? ok : l; };
-  const set = forced.length ? forced : locked.length ? locked : fresh(all);
+  // `how.disabled`: a move it can't use now (Cursed Body's disable: abilities.js onContact). Nothing
+  // left it can use (Choice-locked or rampaging into it, or its only move): Struggle, as the games.
+  const usable = (l) => l.filter((m) => m.name !== how.disabled);
+  const fresh = (l) => { const ok = l.filter((m) => !(NO_REPEAT.has(m.name) && m.name === how.last)); return ok.length ? ok : l; };
+  const set = forced.length ? usable(forced) : locked.length ? usable(locked) : fresh(usable(all));
+  if (!set.length && all.length) { const crit = rnd() < CRIT; return struggle(crit); }
   // `how.selfTypes`: its types now, if not its own (Arceus' Plate, Protean's); `how.held`: what it
   // holds (Judgment: its Plate's type).
   const own = how.selfTypes ?? typesOf(attacker);

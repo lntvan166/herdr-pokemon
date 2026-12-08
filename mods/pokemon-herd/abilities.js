@@ -173,7 +173,7 @@ const QUAKES = new Set(["Earthquake", "Bulldoze", "Magnitude"]);
 export const BALL = new Set(["Shadow Ball", "Sludge Bomb", "Energy Ball", "Focus Blast", "Aura Sphere", "Seed Bomb", "Weather Ball", "Electro Ball", "Gyro Ball", "Pyro Ball", "Bullet Seed", "Rock Blast", "Zap Cannon", "Octazooka", "Mist Ball", "Egg Bomb", "Barrage", "Magnet Bomb", "Mud Bomb", "Acid Spray", "Beak Blast", "Pollen Puff", "Syrup Bomb", "Ice Ball", "Searing Shot"]);
 // Draining moves: the share of what it dealt it heals (moves.js pickMove prefers them low; Triage +3).
 export const DRAIN = { "Giga Drain": 0.5, "Drain Punch": 0.5, "Draining Kiss": 0.75, "Oblivion Wing": 0.75, "Dream Eater": 0.5, ...SIG_DRAIN };
-const flag = (move, f) => (MOVE_FLAGS[move?.name] ?? "").includes(f);
+const flag = (move, f) => (move?.name === "Struggle" ? "c" : MOVE_FLAGS[move?.name] ?? "").includes(f); // (Struggle touches, as the games')
 // Its move touches the other (the contact flag): Long Reach's never do (no Rocky Helmet, Static,
 // Rough Skin… on it), as the games'.
 export const contact = (att, move) => flag(move, "c") && att?.ab !== "long-reach";
@@ -490,7 +490,7 @@ export function immuneTo(def, move, eff = move?.eff ?? 1) {
   if (def.ab === "soundproof" && flag(move, "s")) return true; // (Soundproof: a sound move, Hyper Voice or Sing, nothing)
   if (def.ab === "bulletproof" && BALL.has(move?.name)) return true; // (Bulletproof: a ball or bomb, nothing)
   if (itemOf(def) === "air-balloon" && !def.used && move?.type === "ground") return true; // (its balloon up)
-  return def.ab === "wonder-guard" && !move?.status && eff <= 1; // (Wonder Guard: damaging moves only, never a status move)
+  return def.ab === "wonder-guard" && !move?.status && !move?.struggle && eff <= 1; // (Wonder Guard: damaging moves only, never a status move; Struggle hits it)
 }
 
 // Accuracy and evasion after the move's own roll (moves.js pickMove: its accuracy and the target's
@@ -582,7 +582,7 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
     if (im.fire) def.fire = true;
     return { mul: 0, type, miss: false, crit, heal: im.heal ?? 0, said };
   }
-  if (def.ab === "wonder-guard" && eff <= 1) { said.def.push("wonder-guard"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
+  if (def.ab === "wonder-guard" && eff <= 1 && !move.struggle) { said.def.push("wonder-guard"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
   // Air Balloon: no Ground move touches it till a hit pops it (afterHit).
   if (itemOf(def) === "air-balloon" && !def.used && type === "ground") { said.def.push("air-balloon"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
   // Disguise, Ice Face (a physical one): the hit does nothing; Busted (an eighth of its health lost) or Noice (formShield).
@@ -1312,7 +1312,7 @@ export function stageBy(side, stat, n, out, o = {}) {
 // other out). Returns { att: [keys], def: [keys], stages: { att, def }, field? { weather | terrain } (Sand Spit, Seed Sower) }.
 export function afterHit(att, def, move, r, type = move.type, rnd = Math.random) {
   const said = { att: [], def: [], stages: { att: [], def: [] } };
-  if (locks(att) && !att.locked) att.locked = move.base ?? move.name; // (missed or not: it chose)
+  if (locks(att) && !att.locked && !move.struggle) att.locked = move.base ?? move.name; // (missed or not: it chose; Struggle never locks it)
   if (r.mul === 0 || r.miss) return said;
   if (itemOf(def) === "air-balloon" && !def.used) { def.used = true; said.def.push("air-balloon"); } // popped
   // Weakness Policy: hit super-effectively and still up, its Attack and Sp. Atk two stages up, once.
