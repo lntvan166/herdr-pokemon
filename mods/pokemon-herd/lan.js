@@ -61,7 +61,7 @@ const heldOk = (h) => typeof h === "string" && (Object.hasOwn(BATTLE_ITEMS, h) |
 export function fighterOf(pick, key, side) {
   const kind = megaKind(key);
   const look = { dex: pick?.dex, ...(pick?.form ? { form: pick.form } : {}), ...(pick?.shiny ? { shiny: true } : {}), ...(pick?.gender ? { gender: pick.gender } : {}), ...(pick?.nick ? { nick: pick.nick } : {}), ...(side?.alpha ? { alpha: true } : {}), ...(side?.shadow ? { shadow: true } : {}), ...(side?.size !== undefined ? { size: side.size } : {}), ...(kind !== undefined ? { mega: kind } : {}) };
-  return { side: { key, alpha: !!side?.alpha, shadow: !!side?.shadow, hearts: side?.hearts, size: side?.size, effort: side?.effort, nature: side?.nature, moves: side?.moves, ab: side?.ab, megaAb: side?.megaAb, held: side?.held, nfe: !!side?.nfe }, look };
+  return { side: { key, alpha: !!side?.alpha, shadow: !!side?.shadow, hearts: side?.hearts, size: side?.size, effort: side?.effort, nature: side?.nature, moves: side?.moves, ab: side?.ab, megaAb: side?.megaAb, held: side?.held, nfe: !!side?.nfe, ...(pick?.gender ? { gender: pick.gender } : {}) }, look };
 }
 
 // What a stranger's fighter may be: its numbers inside the game's, what's unknown dropped, its
@@ -84,6 +84,7 @@ export function clampFighter(f) {
     megaAb: megaAbility(key),
     ...(heldOk(s.held) ? { held: s.held } : {}),
     nfe: s.nfe === true,
+    ...(l.gender === "m" || l.gender === "f" ? { gender: l.gender } : {}), // (its gender as it looks: Cute Charm)
   };
   const nick = clean(l.nick, NICK_MAX);
   const look = {
@@ -143,7 +144,7 @@ export function lanMatch(hostTeam, guestTeam, seed) {
     const winner = r.hp.a > r.hp.b ? "a" : r.hp.b > r.hp.a ? "b" : "a";
     meetings.push({ h, g, result: { ...r, winner } });
     const stayHp = r.hp[winner];
-    stay = left.wx ? { wx: left.wx } : {}; // (the battle's weather, Rain Dance's, its turns left: on the field, whoever's out)
+    stay = { ...(left.wx ? { wx: left.wx } : {}), ...(left.hz ? { hz: left.hz } : {}) }; // (the battle's weather, Rain Dance's, its turns left: on the field, whoever's out; Toxic Debris' poison on a side)
     if (winner === "a") { g++; hpG = 1; if (stayHp > 0) { hpH = stayHp; stay.a = left.a; } else { h++; hpH = 1; } }
     else { h++; hpH = 1; if (stayHp > 0) { hpG = stayHp; stay.b = left.b; } else { g++; hpG = 1; } }
   }

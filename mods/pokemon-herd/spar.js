@@ -9,7 +9,7 @@ import { SIG_SIDE } from "./sig-moves.js";
 import { damage, moveHow, DAMAGE_SCALE, speedOf, typesOf as typesOfKey, hpRatio, gameDamage, statsFull } from "./trainer.js";
 import { RECHARGE, CONFUSE } from "./move-stages.js";
 import { pickMove, PRIORITY, DRAIN, missOf, powerOf, movesetOf } from "./moves.js";
-import { changeStages, accRoll, flinchedUp, dancer, hitTypes, badDreams, locks, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageWords, selfHurt, quickClaw, leftovers, lockOf, BATTLE_ITEMS, stageBy, megaEvolve, suckerFails, knownImmune, slotsOf, CHOICE, canStatus, sleepTurns, statusSkip, confuseTurns, confusedTurn, CONFUSE_POWER, rampageAfter, forcedMove, lostTurn, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY, moveFails, FAIL_SAY, typesNow, LOSES_TYPE, COUNTER, counterShare, UTILITY, useUtility, blockedBy, WEATHER_TURNS, weightOf } from "./abilities.js";
+import { sayName, onContact, roundEnd, loveSkip, drainSign, debrisIn, seenStatus, statusMoveAt, puppet, sheerDrops, shielded, statusEnd, changeStages, accRoll, flinchedUp, dancer, hitTypes, badDreams, locks, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageWords, selfHurt, quickClaw, leftovers, lockOf, BATTLE_ITEMS, stageBy, megaEvolve, suckerFails, knownImmune, slotsOf, CHOICE, canStatus, sleepTurns, statusSkip, confuseTurns, confusedTurn, CONFUSE_POWER, rampageAfter, forcedMove, lostTurn, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY, moveFails, FAIL_SAY, typesNow, LOSES_TYPE, COUNTER, counterShare, UTILITY, useUtility, blockedBy, WEATHER_TURNS, weightOf } from "./abilities.js";
 import { battleBoost, sizeMiss } from "./weather.js";
 
 export const SPAR_TURNS = 3; // rounds, each one move apiece, at most
@@ -39,14 +39,15 @@ export const SIDE_EFFECTS = {
   "Sacred Fire": ["brn", 0.5], "Blue Flare": ["brn", 0.2], "Steam Eruption": ["brn", 0.3], "Pyro Ball": ["brn", 0.1],
   "Bolt Strike": ["par", 0.2], "Volt Tackle": ["par", 0.1], "Seed Flare": ["spd", 0.4],
 };
-export const STATUS_TEXT = { ...LANDED_SAY, cnf: "It became confused!", fatigue: "Confused by fatigue!", par: "It's paralyzed!", brn: "It's burned!", psn: "It's poisoned!", frz: "It's frozen solid!", slp: "It fell asleep!", immune: "It doesn't affect it!", missed: "It missed!", atk: "Its Attack fell!", def: "Its Defense fell!", spa: "Its Sp. Atk fell!", spd: "Its Sp. Def fell!", spe: "Its Speed fell!",
+export const STATUS_TEXT = { ...LANDED_SAY, love: "It fell in love!", perish: "Both will faint in three turns!", perished: "Its perish count fell to 0!", disabled: "Its move was disabled!", cured: "Its status was cured!", debris: "Poison spikes were scattered!", absorb: "The poison spikes disappeared!", cnf: "It became confused!", fatigue: "Confused by fatigue!", par: "It's paralyzed!", brn: "It's burned!", psn: "It's poisoned!", frz: "It's frozen solid!", slp: "It fell asleep!", immune: "It doesn't affect it!", missed: "It missed!", atk: "Its Attack fell!", def: "Its Defense fell!", spa: "Its Sp. Atk fell!", spd: "Its Sp. Def fell!", spe: "Its Speed fell!",
   atkUp: "Its Attack rose!", defUp: "Its Defense rose!", spaUp: "Its Sp. Atk rose!", spdUp: "Its Sp. Def rose!", speUp: "Its Speed rose!" }; // (…Up: a drop Contrary turned round)
-export const SKIP_TEXT = { par: "Fully paralyzed!", frz: "Frozen solid!", slp: "Fast asleep!", flinch: "It flinched!", wake: "It woke up!", thaw: "It thawed out!", recharge: "It must recharge!", cnf: "It hurt itself in its confusion!", snap: "It snapped out of its confusion!" };
-export const TICK_TEXT = { brn: "Hurt by its burn!", psn: "Hurt by poison!" };
-export const DRAIN_TEXT = { drain: "Its energy was drained!" };
+export const SKIP_TEXT = { love: "It's immobilized by love!", par: "Fully paralyzed!", frz: "Frozen solid!", slp: "Fast asleep!", flinch: "It flinched!", wake: "It woke up!", thaw: "It thawed out!", recharge: "It must recharge!", cnf: "It hurt itself in its confusion!", snap: "It snapped out of its confusion!" };
+export const TICK_TEXT = { brn: "Hurt by its burn!", psn: "Hurt by poison!", heal: "Poison Heal! It healed!" };
+export const DRAIN_TEXT = { drain: "Its energy was drained!", ooze: "It sucked up the liquid ooze!" };
 // Its own stages a move changed (turn.self "def:-1,spd:-1"): "Self: Def↓ SpD↓".
 const SELF_TEXT = new Proxy({}, { get: (_, k) => `Self: ${stageWords(String(k).split(",").map((x) => { const [s, n] = x.split(":"); return [s, Number(n)]; }))}` });
-export const RECOIL_TEXT = { "Recoil!": "Hurt by recoil!", "Crashed!": "It kept going and crashed!", "Life Orb": "Hurt by its Life Orb!", "Rocky Helmet": "Hurt by the Rocky Helmet!", "Shell Bell": "Its Shell Bell healed it!", Leftovers: "Its Leftovers healed it!", "It lost half its health!": "It lost half its health!", "It fainted!": "It fainted!" };
+export const RECOIL_TEXT = { "Recoil!": "Hurt by recoil!", "Crashed!": "It kept going and crashed!", "Life Orb": "Hurt by its Life Orb!", "Rocky Helmet": "Hurt by the Rocky Helmet!", "Shell Bell": "Its Shell Bell healed it!", Leftovers: "Its Leftovers healed it!", "It lost half its health!": "It lost half its health!", "It fainted!": "It fainted!",
+  "Rough Skin": "Hurt by Rough Skin!", "Iron Barbs": "Hurt by Iron Barbs!", Aftermath: "Hurt by Aftermath!", "Innards Out": "Hurt by Innards Out!" };
 // A setup move's words ("Swords Dance|atk:2" → "Swords Dance! Atk↑↑").
 // A status move's ("Spore", no "|"): "Spore!".
 const SETUP_TEXT = new Proxy({}, { get: (_, k) => { if (!String(k).includes("|")) return `${String(k)}!`; const [name, st = ""] = String(k).split("|"); const l = st ? st.split(",").map((x) => { const [a, n] = x.split(":"); return [a, Number(n)]; }) : []; return `${name}! ${l.length ? stageWords(l) : "Nothing more"}`; } });
@@ -54,7 +55,7 @@ const SETUP_TEXT = new Proxy({}, { get: (_, k) => { if (!String(k).includes("|")
 const CHARGE_TEXT = new Proxy({}, { get: (_, k) => CHARGE[String(k)]?.say ?? "Charging!" });
 export const NOTE_TEXT = { util: new Proxy({}, { get: (_, k) => String(k) }), fail: FAIL_SAY, charge: CHARGE_TEXT, skip: SKIP_TEXT, effect: STATUS_TEXT, tick: TICK_TEXT, drain: DRAIN_TEXT, self: SELF_TEXT, recoil: RECOIL_TEXT, setup: SETUP_TEXT };
 // The games' status colours (paralysis yellow, burn red, poison purple, ice blue, sleep lavender); a stat's fall grey-blue.
-export const STATUS_COLOR = { cnf: "#e070b0", fatigue: "#e070b0", slp: "#a8a8d8", par: "#f8d030", brn: "#f08030", psn: "#c060c0", frz: "#98d8d8", flinch: "#ffffff", atk: "#a0b8f0", def: "#a0b8f0", spa: "#a0b8f0", spd: "#a0b8f0", spe: "#a0b8f0", atkUp: "#f0a0a0", defUp: "#f0a0a0", spaUp: "#f0a0a0", spdUp: "#f0a0a0", speUp: "#f0a0a0", drain: "#78c850" };
+export const STATUS_COLOR = { love: "#f080b0", perish: "#a070c0", perished: "#a070c0", disabled: "#a0a0a0", cured: "#78c850", debris: "#c060c0", absorb: "#c060c0", heal: "#78c850", ooze: "#c060c0", cnf: "#e070b0", fatigue: "#e070b0", slp: "#a8a8d8", par: "#f8d030", brn: "#f08030", psn: "#c060c0", frz: "#98d8d8", flinch: "#ffffff", atk: "#a0b8f0", def: "#a0b8f0", spa: "#a0b8f0", spd: "#a0b8f0", spe: "#a0b8f0", atkUp: "#f0a0a0", defUp: "#f0a0a0", spaUp: "#f0a0a0", spdUp: "#f0a0a0", speUp: "#f0a0a0", drain: "#78c850" };
 
 // `A`, `B`: { key (fighter key), alpha?, shadow?, size?, nature?, effort? (effortOf), moves? (chosen), ab? (its ability,
 // abilities.js: working as in a battle with a wild one) }; `boost(move)`: the
@@ -88,7 +89,20 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
   const turns = [];
   // Their abilities: each one's side (stages of its own, as abilities.js keeps them).
   const dfs = (X) => { const s2 = statsFull(X.key); return [s2[2] ?? 70, s2[4] ?? 70]; }; // (its Defense and Sp. Def: the other's Download)
-  const ab = { a: ka ? { ...ka.ab, hp: hp.a } : newSide(A.ab, hp.a, { item: A.held, nfe: A.nfe, dfs: dfs(A) }), b: kb ? { ...kb.ab, hp: hp.b } : newSide(B.ab, hp.b, { item: B.held, nfe: B.nfe, dfs: dfs(B) }) }; // (and what each holds)
+  const ab = { a: ka ? { ...ka.ab, hp: hp.a } : newSide(A.ab, hp.a, { item: A.held, nfe: A.nfe, dfs: dfs(A), gender: A.gender }), b: kb ? { ...kb.ab, hp: hp.b } : newSide(B.ab, hp.b, { item: B.held, nfe: B.nfe, dfs: dfs(B), gender: B.gender }) }; // (and what each holds; its gender: Cute Charm)
+  // (One still out facing a new one: in love with the one before no more.)
+  if (ka) ab.a.infatuated = false;
+  if (kb) ab.b.infatuated = false;
+  // Its types now (Arceus' Plate, Protean's, Burn Up's: abilities.js typesNow).
+  const typesK = (k) => typesNow(ab[k], typesOfKey(side[k].key));
+  // Toxic Debris' poison on the ground (a friend's battle: `stay.hz`, each side's): one coming in poisoned,
+  // a grounded Poison type takes it up (abilities.js debrisIn).
+  const hz = { a: !!opts?.stay?.hz?.a, b: !!opts?.stay?.hz?.b };
+  for (const k of ["a", "b"]) {
+    if (!hz[k] || (k === "a" ? ka : kb)) continue;
+    const di = debrisIn({ ...ab[k], status: st[k].status ?? null }, typesK(k));
+    if (di === "absorb") hz[k] = false; else if (di) st[k].status = statusStart[k] = di;
+  }
   const met = meet(ab.a, ab.b, ka ? "b" : kb ? "a" : null);
   // Mega Evolved: in with its own ability (Intimidate), then its Mega's (`megaAb`), as the games'.
   for (const [k, o] of [["a", "b"], ["b", "a"]]) {
@@ -102,12 +116,13 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
   const tag = (side, ks) => ks.map((k) => `${side}:${k}`);
   const shown = new Set([...tag("a", met.a), ...tag("b", met.b)]);
   const once = (keys) => [...new Set(keys)].filter((k) => k && !shown.has(k) && shown.add(k)).map((k) => k.slice(2));
-  const speed = (k) => speedOf(side[k].key, side[k]) * (st[k].status === "par" ? 0.5 : 1) * speedMul(ab[k], weather);
+  const speed = (k) => speedOf(side[k].key, side[k]) * speedMul({ ...ab[k], status: st[k].status ?? null }, weather); // (paralysed: half; Quick Feet ×1.5 instead)
   const other = (k) => (k === "a" ? "b" : "a");
   // What a move that can fail goes by (abilities.js moveFails): `k` the one using it, `o` its target;
   // `hurt` whether it's been hurt this round (or, guessing, whether the other will hurt it first).
   // (`took`: the other's hit on it this round, for a counter; left out guessing. Its health, ability and the weather: Recover, Rest, Rain Dance.)
-  const failCtx = (k, o, hurt, took) => ({ firstTurn: !ab[k].out, hurt, ...(took !== undefined ? { took } : {}), selfHp: hp[k], selfAb: ab[k].ab, weather, targetStatus: st[o].status ?? null, selfStatus: st[k].status ?? null, targetItem: heldItem(ab[o]),
+  // (Comatose: asleep, as the other and its own moves see it: abilities.js seenStatus.)
+  const failCtx = (k, o, hurt, took) => ({ firstTurn: !ab[k].out, hurt, ...(took !== undefined ? { took } : {}), selfHp: hp[k], selfAb: ab[k].ab, weather, targetStatus: seenStatus(ab[o], st[o].status ?? null), selfStatus: seenStatus(ab[k], st[k].status ?? null), targetItem: heldItem(ab[o]),
     used: ab[k].movesUsed ?? [], known: movesetOf(side[k].key, side[k].moves).map((m) => m.name), selfTypes: typesNow(ab[k], typesOfKey(side[k].key)), targetTypes: typesNow(ab[o], typesOfKey(side[o].key)),
     damp: ab[k].ab === "damp" || ab[o].ab === "damp" });
   // (Guessing: the other hurts it first unless it can't move, asleep, frozen, resting after Hyper Beam.)
@@ -125,7 +140,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
     // Its moves' power as it can tell now (abilities.js powerNow: Facade burned, Brine on one low; moving
     // first or after by Speed and priority, Avalanche and the like hit first).
     const guess = (to, m) => { const me = by(to), pr = PRIORITY[m.name] ?? 0, later = pr < 0 || (pr === 0 && speed(to) > speed(me));
-      return powerNow({ name: m.name, power: powerOf(m.name) }, { selfStatus: st[me].status ?? null, targetStatus: st[to].status ?? null, selfHp: hp[me], targetHp: hp[to], selfItem: heldItem(ab[me]), targetItem: heldItem(ab[to]), first: !later, hurt: later, targetHurt: false, selfSpeed: speed(me), targetSpeed: speed(to), selfWeight: weightOf(side[me].key), targetWeight: weightOf(side[to].key) }); };
+      return powerNow({ name: m.name, power: powerOf(m.name) }, { selfStatus: st[me].status ?? null, targetStatus: seenStatus(ab[to], st[to].status ?? null), selfHp: hp[me], targetHp: hp[to], selfItem: heldItem(ab[me]), targetItem: heldItem(ab[to]), first: !later, hurt: later, targetHurt: false, selfSpeed: speed(me), targetSpeed: speed(to), selfWeight: weightOf(side[me].key), targetWeight: weightOf(side[to].key) }); };
     // A counter's guess (Counter, Mirror Coat: abilities.js counterShare): the other's best hit of that
     // kind on it, returned, if that hit comes first and leaves it standing; else nothing.
     const counterGuess = (X, Y, to, m) => {
@@ -134,7 +149,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       const best = Math.max(0, ...movesetOf(Y.key, Y.moves).filter((f) => !f.status && (!c.kind || (c.kind === "physical") === !!f.physical)).map(dmgOf(Y, X, me)));
       return best >= hp[me] ? 0 : counterShare(m.name, { dmg: best, physical: c.kind ? c.kind === "physical" : true }, hpRatio(X.key, Y.key));
     };
-    const how = (X, Y, to) => ({ targetSize: Y.size, moves: X.moves, weather, selfTypes: typesNow(ab[by(to)], typesOfKey(X.key)), held: ab[by(to)].item, ...(ab[to].typeAs || ab[to].lost ? { targetTypes: typesNow(ab[to], typesOfKey(Y.key)) } : {}), lock: lockOf(ab[by(to)]), last: ab[by(to)].last, targetConfused: ab[to].confused ?? 0, immune: (m) => knownImmune(ab[to], m, slotsOf(parseInt(side[to].key, 10))), ai: true, stages: ab[by(to)].st, selfHp: hp[by(to)], first: round === 0, selfStatus: st[by(to)].status ?? null,
+    const how = (X, Y, to) => ({ targetSize: Y.size, moves: X.moves, weather, selfTypes: typesNow(ab[by(to)], typesOfKey(X.key)), held: ab[by(to)].item, ...(ab[to].typeAs || ab[to].lost ? { targetTypes: typesNow(ab[to], typesOfKey(Y.key)) } : {}), lock: lockOf(ab[by(to)]), last: ab[by(to)].last, disabled: ab[by(to)].disabled?.move, targetConfused: ab[to].confused ?? 0, immune: (m) => knownImmune(ab[to], m, slotsOf(parseInt(side[to].key, 10))), ai: true, stages: ab[by(to)].st, selfHp: hp[by(to)], first: round === 0, selfStatus: st[by(to)].status ?? null,
       fails: (m) => moveFails(m, failCtx(by(to), to, (PRIORITY[m.name] ?? 0) < 0 && willHurt(to))), targetStatus: st[to].status ?? null, dmgOf: (m) => (COUNTER[m.name] ? counterGuess(X, Y, to, m) : dmgOf(X, Y, to)({ ...m, power: guess(to, m) })), targetHp: hp[to], slower: speed(to) > speed(by(to)),
       selfAb: ab[by(to)].ab, protectRun: ab[by(to)].protectRun ?? 0, foeIdle: !willHurt(to), foeLast: movesetOf(Y.key, Y.moves).find((m) => m.name === ab[to].last) ?? null,
       threatened: movesetOf(Y.key, Y.moves).some((m) => !m.status && dmgOf(Y, X, by(to))(m) >= hp[by(to)]), foeBest: Math.max(0, ...movesetOf(Y.key, Y.moves).filter((m) => !m.status).map(dmgOf(Y, X, by(to)))) });
@@ -165,7 +180,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       // (As the wild fights, main.js: sleep, a freeze, paralysis, then a flinch, then its confusion.)
       let woke = false;
       // (Snore: used asleep, as the games'; it stays asleep.)
-      if (me.status === "slp") { if (statusSkip(me, rnd) === "slp") { if (moves[by].name !== "Snore") { turns.push({ by, skip: "slp" }); continue; } } else woke = true; }
+      if (me.status === "slp") { if (statusSkip(me, rnd, ab[by].ab) === "slp") { if (moves[by].name !== "Snore") { turns.push({ by, skip: "slp" }); continue; } } else { woke = true; if (ab[by].ab === "early-bird") roundSaid.push(`${by}:early-bird`); } } // (Early Bird: its sleep counted down twice as fast)
       let thaw = false; // (thawed out: said first too, its FRZ tag gone)
       if (me.status === "frz") { if (rnd() < 0.2) { me.status = null; thaw = true; } else { turns.push({ by, skip: "frz" }); continue; } }
       if (me.status === "par" && rnd() < 0.25) { turns.push({ by, skip: "par" }); continue; }
@@ -180,6 +195,8 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
         turns.push({ by, skip: "cnf", hp: hp[by], ...wk });
         continue;
       }
+      // Infatuated (Cute Charm): one time in two its move lost (abilities.js loveSkip).
+      if (loveSkip(ab[by], rnd)) { turns.push({ by, skip: "love", ...wk, ...(cf === "end" ? { snap: true } : {}) }); continue; }
       Object.assign(ab[by], kept0); // (it moves: still held)
       const snap = cf === "end"; // (said before its move, as a woken one's)
       const pre = { ...wk, ...(snap ? { snap } : {}) };
@@ -227,13 +244,20 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
         const turn = { by, move: { ...m }, dmg: 0, hp: hp[to], ...pre };
         const arSaid = once([...tag(by, ar.att), ...tag(to, ar.def)]);
         if (arSaid.length) turn.abil = arSaid;
-        if (!m.miss) {
-          if (canStatus({ ...ab[to], status: st[to].status ?? null }, what, ab[to].typeAs ? [ab[to].typeAs] : typesOfKey(def.key), m.name)) {
-            if (what === "cnf") ab[to].confused = confuseTurns(rnd); else st[to].status = what;
-            turn.effect = what;
-            if (what === "slp") st[to].sleep = sleepTurns(rnd);
-          } else turn.effect = "immune";
-        }
+        // Good as Gold: nothing; Magic Bounce: back on its user, as the games' (abilities.js statusMoveAt).
+        const at = statusMoveAt(ab[to], m0);
+        if (at) { ab[to].revealed = true; turn.abil = [...(turn.abil ?? []), ...once(tag(to, [at === "bounce" ? "magic-bounce" : "good-as-gold"]))]; }
+        // (Given: by `u` to `t`; Corrosion poisons a Poison or Steel type, Leaf Guard none in the sun, Poison Puppeteer confuses one it poisons.)
+        const give = (u, t) => {
+          if (!canStatus({ ...ab[t], status: st[t].status ?? null }, what, typesK(t), m.name, { weather, by: ab[u] })) return "immune";
+          if (what === "cnf") ab[t].confused = confuseTurns(rnd); else st[t].status = what;
+          if (what === "slp") st[t].sleep = sleepTurns(rnd);
+          if (puppet(ab[u], ab[t], what, rnd)) turn.effect2 = "cnf";
+          return what;
+        };
+        if (at === "gold") turn.effect = "immune";
+        else if (at === "bounce") { if (!accRoll(ab[to], ab[by], m0, { weather, missRate: m0.missRate }, rnd, !!m0.miss).miss) turn.userEffect = give(to, by); else turn.userEffect = "missed"; }
+        else if (!m.miss) turn.effect = give(by, to);
         turns.push(turn);
         continue;
       }
@@ -262,6 +286,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       const move0 = { ...moves[by], ...(pw !== moves[by].power ? { power: pw } : {}), ...(COUNTER[moves[by].name] ? { returned: counterShare(moves[by].name, took[by], hpRatio(att.key, def.key)) } : {}) };
       // Their abilities on this hit (abilities.js onHit): its type, a miss or not, ×, or nothing.
       ab[by].hp = hp[by]; ab[to].hp = hp[to];
+      ab[by].status = st[by].status ?? null; ab[to].status = st[to].status ?? null; // (Guts, Toxic Boost, Merciless, Marvel Scale: each one's status, kept apart here)
       const r = onHit(ab[by], ab[to], move0, { weather, missRate: move0.missRate ?? missOf(move0.name), dodge: sizeMiss(def.size) ?? 0 }, rnd);
       const move = { ...move0, type: r.type, miss: r.miss, crit: r.crit };
       if (move.name === "Plasma Fists" && !move.miss) ionDeluge = true;
@@ -286,22 +311,31 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       if (after.stages?.att.length) turn.self = after.stages.att.map(([s, n]) => `${s}:${n}`).join(","); // (Close Combat: its own Def, SpD down)
       const named = once(said);
       if (named.length) turn.abil = named;
-      // Giga Drain, Drain Punch, Draining Kiss: it heals by part of what it took.
-      if (DRAIN[move.name] && dealt > 0 && hp[by] < 1) { hp[by] = Math.min(1, hp[by] + dealt * DRAIN[move.name]); turn.drain = { hp: hp[by] }; }
+      // Giga Drain, Drain Punch, Draining Kiss: it heals by part of what it took (Liquid Ooze: hurt by it instead, abilities.js drainSign).
+      const sg = DRAIN[move.name] && dealt > 0 ? drainSign(ab[by], ab[to]) : 0;
+      if (sg > 0 && hp[by] < 1) { hp[by] = Math.min(1, hp[by] + dealt * DRAIN[move.name]); turn.drain = { hp: hp[by] }; }
+      if (sg < 0) { hp[by] = Math.max(0, hp[by] - dealt * DRAIN[move.name]); turn.drain = { hp: hp[by], ooze: true }; turn.abil = [...(turn.abil ?? []), ...once(tag(to, ["liquid-ooze"]))]; }
       // Its recoil (Brave Bird: a third of what it dealt) or crash (High Jump Kick missed): abilities.js selfHurt.
-      const cost = selfHurt(ab[by], move, r, dealt, hpRatio(def.key, att.key), ab[to]); // (Life Orb, Rocky Helmet, Shell Bell too)
-      const costSaid = once(tag(by, cost.said));
+      // (Life Orb, Rocky Helmet, Shell Bell too; the other's Rough Skin, Iron Barbs, Aftermath, Innards Out.)
+      const cost = selfHurt(ab[by], move, r, dealt, hpRatio(def.key, att.key), ab[to], hp[to] <= 0);
+      const CHIPS = ["rough-skin", "iron-barbs", "aftermath", "innards-out"];
+      const costSaid = once([...tag(by, cost.said.filter((k) => !CHIPS.includes(k))), ...tag(to, cost.said.filter((k) => CHIPS.includes(k)))]);
       if (costSaid.length) turn.abil = [...(turn.abil ?? []), ...costSaid];
       if (cost.hurt !== 0) {
         hp[by] = Math.min(1, Math.max(0, hp[by] - cost.hurt));
-        const why = cost.word || ["rocky-helmet", "life-orb", "shell-bell"].map((k) => cost.said.includes(k) && BATTLE_ITEMS[k]).find(Boolean) || "Recoil!";
+        const why = cost.word || ["rocky-helmet", "life-orb", "shell-bell", ...CHIPS].map((k) => cost.said.includes(k) && (BATTLE_ITEMS[k] || sayName(k))).find(Boolean) || "Recoil!";
         turn.recoil = { word: why, hp: hp[by] };
       }
       // Its side effect (not on one already down, nor a status on one that has one).
-      const [what, chance] = SIDE_EFFECTS[move.name] ?? [];
+      // (None with Sheer Force, none on Shield Dust: abilities.js sheerDrops, shielded.)
+      const added = !sheerDrops(ab[by], move) && !shielded(ab[to]);
+      const [what, chance] = added ? SIDE_EFFECTS[move.name] ?? [] : [];
       if (!move.miss && hp[to] > 0 && d.eff > 0 && what && rnd() < chance) {
-        if (what === "flinch") { if (by === first) { flinched = true; } }
-        else if (["par", "brn", "psn", "frz"].includes(what)) { if (!st[to].status) { st[to].status = what; turn.effect = what; } }
+        if (what === "flinch") { if (by === first && ab[to].ab !== "inner-focus") { flinched = true; } } // (Inner Focus: never)
+        else if (["par", "brn", "psn", "frz"].includes(what)) {
+          // (As a wild fight's: a Fire type never burned, Limber never paralysed, Leaf Guard in the sun…: abilities.js canStatus.)
+          if (canStatus({ ...ab[to], status: st[to].status ?? null }, what, typesK(to), null, { weather, by: ab[by] })) { st[to].status = what; turn.effect = what; if (puppet(ab[by], ab[to], what, rnd)) turn.effect2 = "cnf"; }
+        }
         else {
           // A stat of the other's a stage down, as the games' (abilities.js changeStages: Clear Body,
           // Contrary, Mirror Armor, Defiant…); one turned round said as a rise; one sent back over its user.
@@ -316,8 +350,22 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       const landed = !move.miss && r.mul > 0 && d.eff > 0;
       if (landed && LOSES_TYPE[move.name]) ab[by].lost = LOSES_TYPE[move.name]; // (Burn Up: no longer Fire)
       // Confused by chance (Hurricane 3 in 10, Dynamic Punch always: move-stages.js CONFUSE).
-      const cc = CONFUSE[move.name] ?? 0;
+      const cc = added ? CONFUSE[move.name] ?? 0 : 0;
       if (cc && landed && hp[to] > 0 && rnd() < cc && canStatus(ab[to], "cnf")) { ab[to].confused = confuseTurns(rnd); turn[turn.effect ? "effect2" : "effect"] = "cnf"; }
+      // Touched, hit (abilities.js onContact): Static, Effect Spore, Cute Charm, Mummy, Perish Body, Cursed
+      // Body, Spicy Spray, Toxic Debris on the one that hit; Poison Touch, Toxic Chain on the one hit.
+      const oc = onContact(ab[by], ab[to], move, { landed, defDown: hp[to] <= 0, attTypes: typesK(by), defTypes: typesK(to), weather, rnd, attSt: st[by], defSt: st[to] });
+      const more = [];
+      if (oc.attStatus) more.push({ k: by, e: oc.attStatus });
+      if (oc.infatuated) more.push({ k: by, e: "love" });
+      if (oc.disabled) more.push({ k: by, e: "disabled" });
+      if (oc.perish) more.push({ k: by, e: "perish" });
+      if (oc.debris) { hz[by] = true; more.push({ k: by, e: "debris" }); } // (on the ground its side's next comes in on)
+      if (oc.defStatus) more.push({ k: to, e: oc.defStatus });
+      if (oc.defCnf) more.push({ k: to, e: "cnf" });
+      if (more.length) turn.more = more;
+      const ocSaid = once([...tag(by, oc.said.att), ...tag(to, oc.said.def)]);
+      if (ocSaid.length) turn.abil = [...(turn.abil ?? []), ...ocSaid];
       // Knock Off: its item gone; Wake-Up Slap wakes it, Smelling Salts cures it (abilities.js afterLanded).
       const al = landed && hp[to] > 0 ? afterLanded(move, ab[to], st[to]) : null;
       if (al === "knock") turn.knock = true; else if (al) turn.cure = al;
@@ -326,16 +374,25 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       // Outrage (abilities.js rampageAfter): held to it 2 or 3 turns, then confused by fatigue.
       if (rampageAfter(ab[by], move, landed, rnd)) turn.fatigue = true;
       // Its own burn or poison, after it moves.
+      // (As a wild fight's, abilities.js statusEnd: Magic Guard none, Poison Heal an eighth back, Heatproof a burn's halved.)
       if ((me.status === "brn" || me.status === "psn") && hp[by] > 0 && hp[to] > 0) {
-        const t = me.status === "brn" ? 1 / 16 : 1 / 8;
-        hp[by] = Math.max(0, hp[by] - t);
-        turn.tick = { kind: me.status, dmg: t, hp: hp[by] };
+        const e = statusEnd({ ...ab[by], status: me.status });
+        if (e.delta < 0) { hp[by] = Math.max(0, hp[by] + e.delta); turn.tick = { kind: me.status, dmg: -e.delta, hp: hp[by] }; }
+        else if (e.delta > 0 && hp[by] < 1) { hp[by] = Math.min(1, hp[by] + e.delta); turn.tick = { kind: "heal", dmg: 0, hp: hp[by] }; turn.abil = [...(turn.abil ?? []), ...once(tag(by, ["poison-heal"]))]; }
       }
       turns.push(turn);
     }
     // The round over: Speed Boost (said with the round's last turn).
     // Leftovers: a sixteenth back to each still up.
     const fed = [];
+    // Shed Skin, Hydration: its status gone; Cursed Body's disable a round less; Perish Body's count (abilities.js roundEnd).
+    for (const k of ["a", "b"]) {
+      if (hp[k] <= 0) continue;
+      const re = roundEnd(ab[k], weather, rnd, st[k]), last = turns.at(-1);
+      fed.push(...tag(k, re.said));
+      if (re.cured && last) last.ends = [...(last.ends ?? []), { k, e: "cured" }];
+      if (re.perished) { hp[k] = 0; ab[k].hp = 0; if (last) last.ends = [...(last.ends ?? []), { k, e: "perished", hp: 0 }]; }
+    }
     for (const k of ["a", "b"]) { ab[k].hp = hp[k]; const l = hp[k] > 0 ? leftovers(ab[k]) : 0; if (l) { hp[k] += l; fed.push(`${k}:leftovers`); turns.at(-1) && (turns.at(-1).left = { ...(turns.at(-1).left ?? {}), [k]: hp[k] }); } }
     // Bad Dreams: the other asleep an eighth down (shown with the round's last turn, as Leftovers).
     for (const k of ["a", "b"]) {
@@ -354,7 +411,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
   const first = speedOf(A.key, A) >= speedOf(B.key, B) ? "a" : "b";
   const winner = hp.a === hp.b ? first : hp.a > hp.b ? "a" : "b";
   return { turns, winner, hp, entry: { a: met.a, b: met.b }, entryStages: met.stages, statusStart, // (entryStages: Intimidate's Atk −1 on each; statusStart: each one's status as it came in)
-    stay: { a: { st: st.a, ab: ab.a }, b: { st: st.b, ab: ab.b }, wx: wx ? { ...wx } : null } }; // (each as it's left, for winner stays; the battle's weather)
+    stay: { a: { st: st.a, ab: ab.a }, b: { st: st.b, ab: ab.b }, wx: wx ? { ...wx } : null, ...(hz.a || hz.b ? { hz: { ...hz } } : {}) } }; // (each as it's left, for winner stays; the battle's weather; Toxic Debris' poison on each side)
 }
 
 // The record between two, today's only: { day, pairs: { "<who>|<who>": [wins of the first, of the

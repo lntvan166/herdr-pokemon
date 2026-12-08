@@ -235,7 +235,10 @@ export function duel(a, b, A, B, now, fight, at = null) {
   for (const tn of fight.turns) {
     const k = tn.by, dk = k === "a" ? "b" : "a", S = side[k], D = side[dk];
     // Leftovers at the round's end (spar.js `left`: each one's health after): its words, its bar.
-    const leftNotes = () => { if (!tn.left) return; for (const [kk, h] of Object.entries(tn.left)) seq[kk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["recoil", "Leftovers"], hp: h }); t += NOTE_MS + 100; };
+    // (And what the round's end did before: Shed Skin's cure, Perish Body's count run out: spar.js `ends`.)
+    const leftNotes = () => {
+      for (const x of tn.ends ?? []) { seq[x.k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", x.e], ...(x.hp !== undefined ? { hp: x.hp } : {}) }); if (x.e === "cured") statusTo(x.k, null, t); t += NOTE_MS + 100; }
+      if (!tn.left) return; for (const [kk, h] of Object.entries(tn.left)) seq[kk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["recoil", "Leftovers"], hp: h }); t += NOTE_MS + 100; };
     // It woke up (asleep before): said first, then its turn.
     if (tn.woke) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["skip", "wake"] }); statusTo(k, null, t); t += NOTE_MS + 100; }
     if (tn.thaw) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["skip", "thaw"] }); statusTo(k, null, t); t += NOTE_MS + 100; }
@@ -271,6 +274,9 @@ export function duel(a, b, A, B, now, fight, at = null) {
       if (tn.util) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["util", tn.util], ...(tn.heal ? { hp: tn.heal.hp } : {}) }); t += NOTE_MS + 100; }
       // A status move (Spore): what it did to the other ("It fell asleep!", "It doesn't affect it!"), or its miss.
       if (tn.move.inflict && (tn.effect || tn.move.miss)) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: tn.effect ? ["effect", tn.effect] : ["effect", "missed"] }); given(dk, tn.effect, t); t += NOTE_MS + 100; }
+      if (tn.effect2) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.effect2] }); t += NOTE_MS + 100; } // (Poison Puppeteer's confusion)
+      // Magic Bounce: back on its user (spar.js `userEffect`).
+      if (tn.userEffect) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.userEffect] }); given(k, tn.userEffect, t); t += NOTE_MS + 100; }
       // The abilities it touched (no blow to say them with: Wonder Skin, Opportunist…; main.js names them, move.abil).
       if (tn.move.abil?.length) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["util", tn.move.abil.join(" · ")] }); t += NOTE_MS + 100; }
       // Dancer: the other dances it too, its stages up (spar.js `danced`).
@@ -290,9 +296,11 @@ export function duel(a, b, A, B, now, fight, at = null) {
     // What its move did besides ("It's paralyzed!"), then its own burn or poison hurting it.
     if (tn.self) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["self", tn.self] }); t += NOTE_MS + 100; }
     if (tn.recoil) { seq[k].push({ at: t, until: t + NOTE_MS, anim: reactionAnim("startle", S.has), note: ["recoil", tn.recoil.word], hp: tn.recoil.hp }); t += NOTE_MS + 100; }
-    if (tn.drain) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["drain", "drain"], hp: tn.drain.hp }); t += NOTE_MS + 100; }
+    if (tn.drain) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["drain", tn.drain.ooze ? "ooze" : "drain"], hp: tn.drain.hp }); t += NOTE_MS + 100; }
     if (tn.effect) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.effect] }); given(dk, tn.effect, t); t += NOTE_MS + 100; }
     if (tn.effect2) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.effect2] }); given(dk, tn.effect2, t); t += NOTE_MS + 100; }
+    // What touching it or hitting it did besides (spar.js `more`: Static on the one that hit, Poison Touch on the one hit…).
+    for (const x of tn.more ?? []) { seq[x.k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", x.e] }); given(x.k, x.e, t); t += NOTE_MS + 100; }
     if (tn.knock) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", "knock"] }); t += NOTE_MS + 100; }
     if (tn.cure) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.cure] }); statusTo(dk, null, t); t += NOTE_MS + 100; }
     if (tn.fatigue) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", "fatigue"] }); t += NOTE_MS + 100; }
