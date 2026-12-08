@@ -94,6 +94,11 @@ export const WORKS = new Set([
   "regenerator", "natural-cure", // switching out (main.js): a third of its health back; its status gone
   "bad-dreams", // (the other asleep: an eighth of its health at each round's end, badDreams)
   "multitype", // (Arceus: its Plate's type, none Normal; Judgment that type: newSide, PLATES)
+  // Stat stages (changeStages) and accuracy (accRoll).
+  "contrary", "simple", "unaware", "clear-body", "white-smoke", "full-metal-body", "hyper-cutter", "big-pecks", "mirror-armor",
+  "opportunist", "defeatist", "moody", "anger-shell", "berserk", "soul-heart", "cotton-down", "gooey", "tangling-hair", "steadfast",
+  "intrepid-sword", "dauntless-shield", "download", "thermal-exchange", "electromorphosis", "wind-power", "wind-rider", "dancer",
+  "keen-eye", "illuminate", "minds-eye", "sand-veil", "snow-cloak", "tangled-feet", "wonder-skin", "victory-star", "supersweet-syrup",
 ]);
 export const works = (key) => WORKS.has(key);
 
@@ -104,8 +109,9 @@ const clampStage = (n) => Math.max(-6, Math.min(6, n));
 // `gear`: { item (what it holds: BATTLE_ITEMS), nfe (it can still evolve: Eviolite) }.
 // Multitype (Arceus) holding a Plate: that type (`typeAs`, as Protean's: its STAB, what hurts it and
 // what can't) while it's in; none: Normal, its own.
+// `gear.dfs`: its Defense and Sp. Def ([def, spd], base stats: the other's Download reads them).
 export const newSide = (ab, hp = 1, gear = {}) => ({ ab: ab || "", hp, st: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, fire: false, item: gear.item || "", nfe: !!gear.nfe, used: false, locked: null,
-  ...(ab === "multitype" && PLATES[gear.item] ? { typeAs: PLATES[gear.item] } : {}) });
+  ...(ab === "multitype" && PLATES[gear.item] ? { typeAs: PLATES[gear.item] } : {}), ...(gear.dfs ? { dfs: gear.dfs } : {}) });
 
 // The Plates, as the games' (Gen 9): held, its type's moves ×1.2; Arceus (Multitype) holding one is
 // that type, and its Judgment too. Never knocked off Arceus.
@@ -145,49 +151,121 @@ export const leftovers = (side) => (side.item === "leftovers" && side.hp > 0 && 
 // Choice items: locked into the move it first used while it stays in (moves.js pickMove `lock`).
 export const locks = (side) => CHOICE.has(side.item) || side.ab === "gorilla-tactics"; // (Gorilla Tactics: as a Choice Band)
 export const lockOf = (side) => (locks(side) ? side.locked : null);
-function raise(side, stat, n, said, by = side.ab) {
-  side.st[stat] = clampStage(side.st[stat] + n);
+// ---- Stat stages: one way in, as the games' (Gen 9) ----
+// Every change of a stage goes through changeStages, whoever makes it (a move, an ability, an item):
+// on `t` (its side), `list` [[stat, n]] (atk, def, spa, spd, spe; eva, its evasion: Supersweet
+// Syrup's). `o.by`: "self" (its own move or ability: Swords Dance, Close Combat's cost, Moxie) or
+// "other" (the other's: Intimidate, Crunch's drop, Cotton Down); `o.foe`: the other side.
+// Contrary turns each change round, Simple doubles it. A drop by the other: Clear Body, White Smoke,
+// Full Metal Body keep off any, Hyper Cutter its Attack's, Big Pecks its Defense's; Mirror Armor
+// sends it back on the other (once: not back again). Each stat the other lowered: Defiant Attack +2,
+// Competitive Sp. Atk +2. Its stats risen: the other's Opportunist rises the same (not one copied).
+// Returns { out ([stat, n] as each took on `t`: none at ±6), said (`t`'s abilities that showed),
+// foeOut (the other's changes: Mirror Armor's bounce, Opportunist's copy), foeSaid (the other's) }.
+const STAT_GUARD = new Set(["clear-body", "white-smoke", "full-metal-body"]);
+const ONE_GUARD = { "hyper-cutter": "atk", "big-pecks": "def" };
+export function changeStages(t, list, o = {}) {
+  const res = { out: [], said: [], foeOut: [], foeSaid: [] };
+  const say = (l, k) => { if (!l.includes(k)) l.push(k); };
+  const other = o.by === "other", drops = [];
+  for (const [stat, n0] of list) {
+    let n = t.ab === "contrary" ? -n0 : n0;
+    if (t.ab === "simple") n *= 2;
+    if (!n) continue;
+    if (n < 0 && other) {
+      if (STAT_GUARD.has(t.ab) || ONE_GUARD[t.ab] === stat) { say(res.said, t.ab); t.revealed = true; continue; }
+      if (t.ab === "mirror-armor" && !o.bounced && o.foe) {
+        say(res.said, "mirror-armor"); t.revealed = true;
+        const b = changeStages(o.foe, [[stat, n]], { by: "other", foe: t, bounced: true });
+        res.foeOut.push(...b.out); for (const k of b.said) say(res.foeSaid, k);
+        res.out.push(...b.foeOut); for (const k of b.foeSaid) say(res.said, k);
+        continue;
+      }
+    }
+    const was = t.st[stat] ?? 0, now = clampStage(was + n);
+    if (now === was) continue;
+    t.st[stat] = now;
+    res.out.push([stat, now - was]);
+    if (now < was && other) drops.push(stat);
+  }
+  for (const _ of drops) {
+    if (t.ab !== "defiant" && t.ab !== "competitive") break;
+    const r = changeStages(t, [[t.ab === "defiant" ? "atk" : "spa", 2]], { by: "self", foe: o.foe, noCopy: true }); // (its rise copied below, with the rest)
+    say(res.said, t.ab);
+    res.out.push(...r.out); res.foeOut.push(...r.foeOut); for (const k of r.foeSaid) say(res.foeSaid, k);
+  }
+  const rises = res.out.filter(([, n]) => n > 0);
+  if (rises.length && o.foe?.ab === "opportunist" && !o.noCopy) {
+    const c = changeStages(o.foe, rises, { by: "self", foe: t, noCopy: true });
+    if (c.out.length) { say(res.foeSaid, "opportunist"); res.foeOut.push(...c.out); }
+  }
+  return res;
+}
+// An ability's own rise (Moxie, Justified, Speed Boost): through changeStages, its key said (`by`);
+// the other's Opportunist said in `theirs`.
+function raise(side, stat, n, said, by = side.ab, foe = null, theirs = null) {
+  const r = changeStages(side, [[stat, n]], { by: "self", foe });
   if (by) said.push(by);
+  for (const k of r.said) if (!said.includes(k)) said.push(k);
+  if (theirs) theirs.push(...r.foeSaid);
+  return r;
 }
 
-// Two meet: Intimidate (theirs one stage of Attack down; Inner Focus and the like shrug it off,
-// Defiant and Competitive answer it, Rattled runs faster, Guard Dog's Attack goes up instead).
+// Two meet: Intimidate (theirs one stage of Attack down, through changeStages: Clear Body and the
+// like keep it off, Mirror Armor sends it back, Defiant and Competitive answer it; Inner Focus and
+// the like shrug it off, Rattled runs faster, Guard Dog's Attack goes up instead). Then what else
+// works as one comes in: Download (Attack +1 if the other's Defense is the lower, else Sp. Atk +1,
+// each with its stage: `dfs`), and, once a battle (`introUsed`), Intrepid Sword (Attack +1),
+// Dauntless Shield (Defense +1), Supersweet Syrup (the other's evasion −1).
 // Returns the abilities that showed, each side's: { a: [keys], b: [keys] }.
 // `stages`: { a, b } each side's stages as they changed ([stat, n]: Intimidate's Atk −1, Defiant's
-// +2 after), for the words over it ("Atk↓").
+// +2 after, net), for the words over it ("Atk↓").
 // `only` ("a" or "b"): just that one came in (the other was already out: its Intimidate isn't again).
+const ONCE_IN = { "intrepid-sword": [["atk", 1]], "dauntless-shield": [["def", 1]] };
 export function meet(a, b, only = null) {
   const said = { a: [], b: [], stages: { a: [], b: [] } };
-  const scare = (x, y, sx, sy, gy) => {
+  const was = { a: { ...a.st }, b: { ...b.st } };
+  const add = (l, ks) => { for (const k of ks) l.push(k); };
+  const scare = (x, y, sx, sy) => {
     if (x.ab !== "intimidate") return;
     sx.push("intimidate");
     x.revealed = true;
     if (NO_INTIMIDATE.has(y.ab)) { sy.push(y.ab); return; }
-    const was = { ...y.st };
-    if (y.ab === "guard-dog") raise(y, "atk", 1, sy);
-    else {
-      y.st.atk = clampStage(y.st.atk - 1);
-      if (y.ab === "defiant") raise(y, "atk", 2, sy);
-      if (y.ab === "competitive") raise(y, "spa", 2, sy);
-      if (y.ab === "rattled") raise(y, "spe", 1, sy);
-    }
-    for (const k of Object.keys(was)) if (y.st[k] !== was[k]) gy.push([k, y.st[k] - was[k]]);
+    if (y.ab === "guard-dog") { raise(y, "atk", 1, sy, "guard-dog", x, sx); return; }
+    const r = changeStages(y, [["atk", -1]], { by: "other", foe: x });
+    add(sy, r.said); add(sx, r.foeSaid);
+    if (y.ab === "rattled") raise(y, "spe", 1, sy, "rattled", x, sx);
   };
-  if (only !== "b") scare(a, b, said.a, said.b, said.stages.b);
-  if (only !== "a") scare(b, a, said.b, said.a, said.stages.a);
+  const comeIn = (x, y, sx, sy) => {
+    if (x.ab === "download" && y.dfs) {
+      const d = y.dfs[0] * stageMul(y.st.def), sd = y.dfs[1] * stageMul(y.st.spd);
+      raise(x, d < sd ? "atk" : "spa", 1, sx, "download", y, sy);
+    }
+    if (x.introUsed) return;
+    if (ONCE_IN[x.ab]) { x.introUsed = true; const [[stat, n]] = ONCE_IN[x.ab]; raise(x, stat, n, sx, x.ab, y, sy); }
+    if (x.ab === "supersweet-syrup") {
+      x.introUsed = true; sx.push("supersweet-syrup");
+      const r = changeStages(y, [["eva", -1]], { by: "other", foe: x });
+      add(sy, r.said); add(sx, r.foeSaid);
+    }
+  };
+  if (only !== "b") scare(a, b, said.a, said.b);
+  if (only !== "a") scare(b, a, said.b, said.a);
+  if (only !== "b") comeIn(a, b, said.a, said.b);
+  if (only !== "a") comeIn(b, a, said.b, said.a);
+  for (const [k, x] of [["a", a], ["b", b]]) for (const s of new Set([...Object.keys(was[k]), ...Object.keys(x.st)])) if ((x.st[s] ?? 0) !== (was[k][s] ?? 0)) said.stages[k].push([s, (x.st[s] ?? 0) - (was[k][s] ?? 0)]);
+  for (const k of ["a", "b"]) said[k] = [...new Set(said[k])];
   return said;
 }
 // Mega Evolving, as the games': it came in with its own ability (Gyarados' Intimidate, said as they
 // met), then takes its Mega's (Mold Breaker); one that works as it comes in works again now (Mega
-// Manectric's Intimidate). Returns { a: [keys] (its new one, and what it did), b: [the other's] }.
+// Manectric's Intimidate: on the other as it is, its Clear Body and all). Returns { a: [keys] (its
+// new one, and what it did), b: [the other's] }.
 export function megaEvolve(side, other, megaAb) {
   const said = { a: [], b: [] };
   if (!megaAb || megaAb === side.ab) return said;
   side.ab = megaAb;
-  const theirs = other.ab;
-  other.ab = ""; // (only its own new one, not the other's again)
-  const m = meet(side, other);
-  other.ab = theirs;
+  const m = meet(side, other, "a");
   said.a.push(...(m.a.length ? m.a : [megaAb]));
   said.b.push(...m.b);
   said.stages = m.stages;
@@ -211,12 +289,47 @@ export function knownImmune(def, move, slots = null) {
   if (def.item === "air-balloon" && !def.used && move?.type === "ground") return true;
   return !!(def.revealed || only) && (immuneTo(def, move) || (!!move?.inflict && !canStatus({ status: null, ab: def.ab, confused: 0 }, move.inflict, [], move.name)));
 }
+// Wind moves, as the games' (Gen 9's wind flag; the damaging ones the mod's moves have).
+export const WIND = new Set(["Aeroblast", "Air Cutter", "Bleakwind Storm", "Blizzard", "Fairy Wind", "Gust", "Heat Wave", "Hurricane", "Icy Wind", "Petal Blizzard", "Sandsear Storm", "Springtide Storm", "Twister", "Wildbolt Storm"]);
 export function immuneTo(def, move, eff = move?.eff ?? 1) {
   if (IMMUNE[def.ab]?.type === move?.type) return true;
+  if (def.ab === "wind-rider" && WIND.has(move?.name)) return true; // (Wind Rider: a wind move nothing, its Attack up)
   if (def.item === "air-balloon" && !def.used && move?.type === "ground") return true; // (its balloon up)
   return def.ab === "wonder-guard" && !move?.status && eff <= 1; // (Wonder Guard: damaging moves only, never a status move)
 }
 
+// Accuracy and evasion after the move's own roll (moves.js pickMove: its accuracy and the target's
+// dodging by its size, weather.js sizeMiss), as the games' modifiers: Victory Star ×1.1; in sand Sand
+// Veil, in snow Snow Cloak ×0.8 to hit it; confused, Tangled Feet ×0.5; its evasion stage
+// (Supersweet Syrup's −1: ×4/3); a status move at Wonder Skin hits half the time at most. Keen Eye,
+// Illuminate, Mind's Eye: the target's dodging and evasion stage nothing (Unaware: its stage).
+// No Guard, one out of reach (`move.vanished`), one risen to its type's top (sure): as rolled.
+// Each a share of the misses turned to hits, or of the hits to misses (as Compound Eyes'), rolled
+// only when one is in play. `how.missRate`: the move's chance to miss; `how.dodge`: its size's.
+// → { miss, att: [keys], def: [keys] } (the abilities that turned it).
+const SEES = new Set(["keen-eye", "illuminate", "minds-eye"]);
+const accStage = (n) => (n >= 0 ? (3 + n) / 3 : 3 / (3 - n));
+export function accRoll(att, def, move, how = {}, rnd = Math.random, miss = !!move.miss) {
+  const out = { miss, att: [], def: [] };
+  if (att.ab === "no-guard" || def.ab === "no-guard" || move.vanished || move.risen) return out;
+  const acc = 1 - (how.missRate ?? move.missRate ?? 0), dodge = move.status ? 0 : how.dodge ?? 0;
+  const up = [], down = [];
+  let mul = 1;
+  if (att.ab === "victory-star") { mul *= 1.1; up.push("victory-star"); }
+  if (def.ab === "sand-veil" && how.weather === "sand") { mul *= 0.8; down.push("sand-veil"); }
+  if (def.ab === "snow-cloak" && how.weather === "snow") { mul *= 0.8; down.push("snow-cloak"); }
+  if (def.ab === "tangled-feet" && (def.confused ?? 0) > 0) { mul *= 0.5; down.push("tangled-feet"); }
+  const eva = SEES.has(att.ab) || att.ab === "unaware" ? 0 : def.st?.eva ?? 0;
+  if (eva) mul *= accStage(-eva);
+  let a1 = Math.min(1, acc * mul);
+  if (move.status && def.ab === "wonder-skin" && a1 > 0.5) { a1 = 0.5; down.push("wonder-skin"); }
+  const sees = SEES.has(att.ab) && dodge > 0;
+  if (sees) up.push(att.ab);
+  const h0 = acc * (1 - dodge), h1 = a1 * (sees ? 1 : 1 - dodge);
+  if (miss && h1 > h0 && h0 < 1 && rnd() < (h1 - h0) / (1 - h0)) { out.miss = false; out.att.push(...up); }
+  else if (!miss && h1 < h0 && h0 > 0 && rnd() < 1 - h1 / h0) { out.miss = true; out.def.push(...down); }
+  return out;
+}
 // One hit from `att` at `def` with `move` (moves.js pickMove: its type, name, physical, stab, eff,
 // crit, miss, mul): its type (one that changes it: Pixilate…), a hit or a miss now (No Guard,
 // Compound Eyes, Hustle), and × on its damage from both abilities and their stages, or 0 (immune:
@@ -237,6 +350,8 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   // (Of the misses, the share Compound Eyes turns to hits: so it hits acc × 1.3 of the time in all.)
   else if (miss && !move.vanished && att.ab === "compound-eyes" && acc < 1 && rnd() < (Math.min(1, acc * 1.3) - acc) / (1 - acc)) { miss = false; said.att.push("compound-eyes"); }
   if (!miss && att.ab === "hustle" && move.physical && rnd() < 0.2) miss = true;
+  // The rest of accuracy and evasion (accRoll: Victory Star, Sand Veil, Keen Eye…).
+  { const ar = accRoll(att, def, move, how, rnd, miss); miss = ar.miss; said.att.push(...ar.att); said.def.push(...ar.def); }
   // Crits: Super Luck a stage higher (1 in 8), Battle and Shell Armor none.
   if (!crit && att.ab === "super-luck" && rnd() < 1 / 16) { crit = true; said.att.push("super-luck"); }
   if (!crit && att.item === "scope-lens" && rnd() < 1 / 16) { crit = true; said.att.push("scope-lens"); } // (a stage up: 1 in 8)
@@ -249,6 +364,8 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   // The Legend Plate: Arceus becomes its Judgment's type, each Judgment (hit or miss).
   if (move.name === "Judgment" && legendJudge(att) && att.typeAs !== type) { att.typeAs = type; said.att.push(`multitype:${type}`); }
   if (miss) return { mul: 0, type, miss, crit, heal: 0, said };
+  // Wind Rider: a wind move does nothing to it, and its Attack goes up.
+  if (def.ab === "wind-rider" && WIND.has(move.name)) { said.def.push("wind-rider"); def.revealed = true; raise(def, "atk", 1, [], "", att, said.att); return { mul: 0, type, miss: false, crit, heal: 0, said }; }
   // A one-hit KO (Fissure, Sheer Cold): Sturdy makes nothing of it, as the games'.
   if (OHKO.has(move.name) && def.ab === "sturdy") { said.def.push("sturdy"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
   // Immune: nothing, and what its ability takes from it.
@@ -256,7 +373,7 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   if (im && im.type === type) {
     said.def.push(def.ab);
     def.revealed = true; // (now it's known: knownImmune)
-    if (im.stage) raise(def, im.stage[0], im.stage[1], [], "");
+    if (im.stage) raise(def, im.stage[0], im.stage[1], said.def, "", att, said.att);
     if (im.fire) def.fire = true;
     return { mul: 0, type, miss: false, crit, heal: im.heal ?? 0, said };
   }
@@ -302,6 +419,10 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
     case "tinted-lens": if (eff < 1) atk("tinted-lens", 2); break;
   }
   if (att.fire && type === "fire") atk("flash-fire", 1.5);
+  // Charged (Electromorphosis, Wind Power: hit, afterHit): its next Electric move twice as strong.
+  if (att.charged && type === "electric") { base *= 2; att.charged = false; }
+  // Defeatist: at half its health or less, its Attack and Sp. Atk halved.
+  if (att.ab === "defeatist" && att.hp <= 0.5) atk("defeatist", 0.5);
   // The target's.
   const def_ = (k, x) => { base *= x; said.def.push(k); };
   switch (def.ab) {
@@ -330,7 +451,8 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   // Stages: its Attack (or Sp. Atk) over the target's Defense (or Sp. Def). A crit ignores the
   // attacker's drops and the target's rises, as in the games.
   // Sacred Sword and the like (IGNORE_STAGES): the target's stages, up or down, count for nothing.
-  const a = physical ? att.st.atk : att.st.spa, d = IGNORE_STAGES.has(move.name) ? 0 : physical ? def.st.def : def.st.spd;
+  // Unaware: the other's stages count for nothing, its on its hits and on hits on it.
+  const a = def.ab === "unaware" ? 0 : physical ? att.st.atk : att.st.spa, d = IGNORE_STAGES.has(move.name) || att.ab === "unaware" ? 0 : physical ? def.st.def : def.st.spd;
   base *= stageMul(crit ? Math.max(0, a) : a) / stageMul(crit ? Math.min(0, d) : d);
   return { mul: mul * base, type, miss: false, crit, heal: 0, said };
 }
@@ -559,6 +681,17 @@ export const FAIL_SAY = { first: "But it failed!", focus: "It lost its focus and
 // Its types as they are now: Protean's one (`typeAs`), or its own less the one Burn Up or Double
 // Shock took (`lost`; none left, typeless: every type neutral on it).
 export const typesNow = (side, types) => (side?.typeAs ? [side.typeAs] : side?.lost ? types.filter((t) => t !== side.lost) : types);
+// The types its target is hit as (trainer.js damage ctx.tt), or null for its own: the one Protean
+// made it, Burn Up's lost one gone (typesNow); Scrappy's and Mind's Eye's Normal and Fighting moves
+// hit a Ghost type as if it weren't one. `types`: the target's own.
+export function hitTypes(att, def, types, type) {
+  let tt = def?.typeAs || def?.lost ? typesNow(def, types) : null;
+  if ((att?.ab === "scrappy" || att?.ab === "minds-eye") && (type === "normal" || type === "fighting")) {
+    const base = tt ?? types;
+    if (base.includes("ghost")) tt = base.filter((t) => t !== "ghost");
+  }
+  return tt;
+}
 // What it holds, if not used up (Focus Sash, Weakness Policy, Air Balloon spent: `used`): "" else.
 export const heldItem = (side) => (side?.item && !side.used ? side.item : "");
 // A move's power as the battle stands, as the games' (`move.power` its own): Facade ×2 with a
@@ -670,50 +803,97 @@ export const suckerFails = (move, other, otherFirst) => (move?.name === "Sucker 
 // Moves that ignore the target's stat stages, as the games' (Sacred Sword, Darkest Lariat, Chip Away).
 export const IGNORE_STAGES = new Set(["Sacred Sword", "Darkest Lariat", "Chip Away"]);
 // A stage changed by a move, not an ability (nothing said by name): `n` stages of `stat`, kept in
-// `out` ([stat, n] as it took: none at ±6).
-export function stageBy(side, stat, n, out) {
-  const was = side.st[stat];
-  side.st[stat] = clampStage(was + n);
-  if (side.st[stat] !== was) out.push([stat, side.st[stat] - was]);
+// `out` ([stat, n] as it took: none at ±6), through changeStages (`o`: { by, foe }; by itself
+// unless said). Returns changeStages' result (the abilities that showed).
+export function stageBy(side, stat, n, out, o = {}) {
+  const r = changeStages(side, [[stat, n]], o);
+  out.push(...r.out);
+  return r;
 }
-// After a hit landed (`r`: { fainted, crit, eff }): the stages it changes. Its move's on its own
+// After a hit landed (`r`: { fainted, crit, eff, before, after (the target's health before and
+// after it) }): the stages it changes. Its move's on its own
 // user first (move-stages.js SELF_STAGES, as the games': Close Combat's Defense and Sp. Def −1 even
 // as the other faints, Power-Up Punch's Attack +1; `stages.att` [stat, n] for the words). Justified (a Dark hit),
-// Stamina, Weak Armor, Rattled, Steam Engine, Water Compaction, Anger Point (a crit); Moxie and the
-// like (it knocked the other out). Returns { att: [keys], def: [keys] }.
+// Stamina, Weak Armor, Rattled, Steam Engine, Water Compaction, Anger Point (a crit), Thermal
+// Exchange (a Fire hit), Berserk and Anger Shell (taken to half or less), Electromorphosis and Wind
+// Power (charged: abilities.js onHit); Cotton Down (any hit), Gooey and Tangling Hair (a contact
+// one) the attacker's Speed −1, even as it faints; Moxie and the like, Soul-Heart (it knocked the
+// other out). Returns { att: [keys], def: [keys], stages: { att, def } }.
 export function afterHit(att, def, move, r, type = move.type, rnd = Math.random) {
-  const said = { att: [], def: [], stages: { att: [] } };
+  const said = { att: [], def: [], stages: { att: [], def: [] } };
   if (locks(att) && !att.locked) att.locked = move.base ?? move.name; // (missed or not: it chose)
   if (r.mul === 0 || r.miss) return said;
   if (def.item === "air-balloon" && !def.used) { def.used = true; said.def.push("air-balloon"); } // popped
   // Weakness Policy: hit super-effectively and still up, its Attack and Sp. Atk two stages up, once.
-  if (def.item === "weakness-policy" && !def.used && !r.fainted && (r.eff ?? 1) > 1) { def.used = true; raise(def, "atk", 2, [], ""); raise(def, "spa", 2, said.def, "weakness-policy"); }
+  if (def.item === "weakness-policy" && !def.used && !r.fainted && (r.eff ?? 1) > 1) { def.used = true; raise(def, "atk", 2, [], "", att, said.att); raise(def, "spa", 2, said.def, "weakness-policy", att, said.att); }
   // (Not on one risen to its type's own, 1 in 8: a gift, drawn as Close Combat or Draco Meteor
   // but struck as the move it rose from, physical or special: no cost of theirs.)
   const own = !move.risen && SELF_STAGES[move.name];
-  if (own && (own[0] >= 1 || rnd() < own[0])) for (const [stat, n] of own[1]) stageBy(att, stat, n, said.stages.att);
+  if (own && (own[0] >= 1 || rnd() < own[0])) for (const [stat, n] of own[1]) { const x = stageBy(att, stat, n, said.stages.att, { by: "self", foe: def }); said.att.push(...x.said); said.def.push(...x.foeSaid); }
+  // The attacker's Speed down by the target's (Cotton Down, Gooey, Tangling Hair).
+  if (def.ab === "cotton-down" || ((def.ab === "gooey" || def.ab === "tangling-hair") && flag(move, "c"))) {
+    said.def.push(def.ab);
+    const x = changeStages(att, [["spe", -1]], { by: "other", foe: def });
+    said.stages.att.push(...x.out); said.stages.def.push(...x.foeOut); said.att.push(...x.said); said.def.push(...x.foeSaid);
+  }
   if (r.fainted) {
-    if (att.ab === "moxie" || att.ab === "chilling-neigh") raise(att, "atk", 1, said.att);
-    else if (att.ab === "grim-neigh") raise(att, "spa", 1, said.att);
-    else if (att.ab === "beast-boost") raise(att, "atk", 1, said.att);
+    if (att.ab === "moxie" || att.ab === "chilling-neigh") raise(att, "atk", 1, said.att, att.ab, def, said.def);
+    else if (att.ab === "grim-neigh" || att.ab === "soul-heart") raise(att, "spa", 1, said.att, att.ab, def, said.def);
+    else if (att.ab === "beast-boost") raise(att, "atk", 1, said.att, att.ab, def, said.def);
     return said;
   }
+  const mine = (stat, n, key = def.ab) => raise(def, stat, n, said.def, key, att, said.att);
+  // Taken from above half to half or less (`r.before`, `r.after`): Berserk, Anger Shell (not by a
+  // move Sheer Force powers, as the games').
+  const halved = (r.before ?? 0) > 0.5 && (r.after ?? 1) <= 0.5 && !(att.ab === "sheer-force" && flag(move, "e"));
   switch (def.ab) {
-    case "justified": if (type === "dark") raise(def, "atk", 1, said.def); break;
-    case "stamina": raise(def, "def", 1, said.def); break;
-    case "weak-armor": if (move.physical) { raise(def, "def", -1, said.def); raise(def, "spe", 2, [], ""); } break;
-    case "rattled": if (["dark", "bug", "ghost"].includes(type)) raise(def, "spe", 1, said.def); break;
-    case "steam-engine": if (type === "fire" || type === "water") raise(def, "spe", 6, said.def); break;
-    case "water-compaction": if (type === "water") raise(def, "def", 2, said.def); break;
-    case "anger-point": if (r.crit) raise(def, "atk", 6, said.def); break;
+    case "justified": if (type === "dark") mine("atk", 1); break;
+    case "stamina": mine("def", 1); break;
+    case "weak-armor": if (move.physical) { mine("def", -1); raise(def, "spe", 2, [], "", att, said.att); } break;
+    case "rattled": if (["dark", "bug", "ghost"].includes(type)) mine("spe", 1); break;
+    case "steam-engine": if (type === "fire" || type === "water") mine("spe", 6); break;
+    case "water-compaction": if (type === "water") mine("def", 2); break;
+    case "anger-point": if (r.crit) mine("atk", 6); break;
+    case "thermal-exchange": if (type === "fire") mine("atk", 1); break;
+    case "berserk": if (halved) mine("spa", 1); break;
+    case "anger-shell": if (halved) { const x = changeStages(def, [["atk", 1], ["spa", 1], ["spe", 1], ["def", -1], ["spd", -1]], { by: "self", foe: att }); said.def.push("anger-shell", ...x.said); said.att.push(...x.foeSaid); } break;
+    case "electromorphosis": def.charged = true; said.def.push("electromorphosis"); break;
+    case "wind-power": if (WIND.has(move.name)) { def.charged = true; said.def.push("wind-power"); } break;
   }
   return said;
 }
-// The end of an exchange: Speed Boost.
-export function endTurn(side) {
-  if (side.ab !== "speed-boost" || side.st.spe >= 6) return [];
-  side.st.spe += 1;
-  return ["speed-boost"];
+// The end of an exchange: Speed Boost; Moody (one stat +2, another −1, on `rnd`). Its keys; the
+// other's (`foe`'s Opportunist) in `foeSaid`.
+const MOODY_STATS = ["atk", "def", "spa", "spd", "spe"];
+export function endTurn(side, rnd = Math.random, foe = null, foeSaid = []) {
+  if (side.ab === "speed-boost") {
+    const r = changeStages(side, [["spe", 1]], { by: "self", foe });
+    foeSaid.push(...r.foeSaid);
+    return r.out.length ? ["speed-boost"] : [];
+  }
+  if (side.ab === "moody") {
+    const ups = MOODY_STATS.filter((s) => side.st[s] < 6), up = ups.length ? ups[Math.floor(rnd() * ups.length)] : null;
+    const downs = MOODY_STATS.filter((s) => s !== up && side.st[s] > -6), down = downs.length ? downs[Math.floor(rnd() * downs.length)] : null;
+    const r = changeStages(side, [...(up ? [[up, 2]] : []), ...(down ? [[down, -1]] : [])], { by: "self", foe });
+    foeSaid.push(...r.foeSaid);
+    return r.out.length ? ["moody"] : [];
+  }
+  return [];
+}
+// Flinched (its move lost): Steadfast, Speed +1. Its keys (the other's in `foeSaid`).
+export function flinchedUp(side, foe = null, foeSaid = []) {
+  if (side.ab !== "steadfast") return [];
+  const r = changeStages(side, [["spe", 1]], { by: "self", foe });
+  foeSaid.push(...r.foeSaid);
+  return r.out.length ? ["steadfast"] : [];
+}
+// The other used a dance (Swords Dance, Dragon Dance, Quiver Dance, Victory Dance): Dancer dances it
+// too at once, its own stages up the same. → { said: [keys], out: [stat, n], foeSaid }.
+export const DANCES = new Set(["Swords Dance", "Dragon Dance", "Quiver Dance", "Victory Dance", "Feather Dance", "Teeter Dance", "Fiery Dance", "Revelation Dance", "Petal Dance", "Lunar Dance", "Aqua Step", "Clangorous Soul"]);
+export function dancer(side, move, foe = null) {
+  if (side.ab !== "dancer" || !DANCES.has(move?.name) || !move.status || !move.stages?.length || move.inflict || move.utility) return null;
+  const r = changeStages(side, move.stages, { by: "self", foe });
+  return { said: ["dancer"], out: r.out, foeSaid: r.foeSaid };
 }
 // Sturdy: at full health, one hit can't knock it out (it hangs on with a sliver).
 // Focus Sash too, once a battle: what held it ("sturdy", "focus-sash"), or "".

@@ -271,6 +271,10 @@ export function duel(a, b, A, B, now, fight, at = null) {
       if (tn.util) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["util", tn.util], ...(tn.heal ? { hp: tn.heal.hp } : {}) }); t += NOTE_MS + 100; }
       // A status move (Spore): what it did to the other ("It fell asleep!", "It doesn't affect it!"), or its miss.
       if (tn.move.inflict && (tn.effect || tn.move.miss)) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: tn.effect ? ["effect", tn.effect] : ["effect", "missed"] }); given(dk, tn.effect, t); t += NOTE_MS + 100; }
+      // The abilities it touched (no blow to say them with: Wonder Skin, Opportunist…; main.js names them, move.abil).
+      if (tn.move.abil?.length) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["util", tn.move.abil.join(" · ")] }); t += NOTE_MS + 100; }
+      // Dancer: the other dances it too, its stages up (spar.js `danced`).
+      if (tn.danced) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["setup", `Dancer|${tn.danced}`] }); t += NOTE_MS + 100; }
       leftNotes();
       continue;
     }

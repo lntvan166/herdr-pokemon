@@ -260,7 +260,8 @@ function inflictScore(m, how, target, rnd, canKO) {
 // `how.first` its first turn facing this one, `how.slower` the other faster.
 function setupScore(m, how, set, rnd, canKO = false) {
   const st = how.stages ?? {}, hp = how.selfHp ?? 1;
-  const ups = m.stages.filter(([, n]) => n > 0);
+  // (Contrary, its own ability: every change turned round, abilities.js changeStages: Swords Dance a drop, Shell Smash's drops rises.)
+  const ups = m.stages.map(([s, n]) => [s, how.selfAb === "contrary" ? -n : n]).filter(([, n]) => n > 0);
   // (`how.foeBest`: the other's strongest hit on it: two of them would knock it out, no time to use it.)
   if (canKO || how.catching || how.threatened || (how.foeBest ?? 0) * 2 >= hp || ups.every(([s]) => (st[s] ?? 0) >= 6)) return 80;
   const hits = set.filter((x) => !x.status);

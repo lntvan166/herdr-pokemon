@@ -6,11 +6,11 @@
 // Nobody is hurt for real.
 import { EXTRA_SIDE } from "./more-moves.js";
 import { SIG_SIDE } from "./sig-moves.js";
-import { damage, moveHow, DAMAGE_SCALE, speedOf, typesOf as typesOfKey, hpRatio, gameDamage } from "./trainer.js";
+import { damage, moveHow, DAMAGE_SCALE, speedOf, typesOf as typesOfKey, hpRatio, gameDamage, statsFull } from "./trainer.js";
 import { RECHARGE, CONFUSE } from "./move-stages.js";
 import { pickMove, PRIORITY, DRAIN, missOf, powerOf, movesetOf } from "./moves.js";
-import { badDreams, locks, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageWords, selfHurt, quickClaw, leftovers, lockOf, BATTLE_ITEMS, stageBy, megaEvolve, suckerFails, knownImmune, slotsOf, CHOICE, canStatus, sleepTurns, statusSkip, confuseTurns, confusedTurn, CONFUSE_POWER, rampageAfter, forcedMove, lostTurn, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY, moveFails, FAIL_SAY, typesNow, LOSES_TYPE, COUNTER, counterShare, UTILITY, useUtility, blockedBy, WEATHER_TURNS, weightOf } from "./abilities.js";
-import { battleBoost } from "./weather.js";
+import { changeStages, accRoll, flinchedUp, dancer, hitTypes, badDreams, locks, newSide, meet, speedMul, immuneTo, onHit, afterHit, endTurn, sturdyHolds, stageWords, selfHurt, quickClaw, leftovers, lockOf, BATTLE_ITEMS, stageBy, megaEvolve, suckerFails, knownImmune, slotsOf, CHOICE, canStatus, sleepTurns, statusSkip, confuseTurns, confusedTurn, CONFUSE_POWER, rampageAfter, forcedMove, lostTurn, chargeTurn, vanished, CHARGE, powerNow, afterLanded, heldItem, SPARES, LANDED_SAY, moveFails, FAIL_SAY, typesNow, LOSES_TYPE, COUNTER, counterShare, UTILITY, useUtility, blockedBy, WEATHER_TURNS, weightOf } from "./abilities.js";
+import { battleBoost, sizeMiss } from "./weather.js";
 
 export const SPAR_TURNS = 3; // rounds, each one move apiece, at most
 export const SPAR_HIT = 1 / DAMAGE_SCALE; // the games' own numbers
@@ -18,7 +18,7 @@ export const SPAR_HIT = 1 / DAMAGE_SCALE; // the games' own numbers
 // Each move's side effect, as in the games: [what, chance]. par: paralysed (a turn lost 1 in 4, its
 // Speed halved); brn: burned (1/16 of its health a turn, its physical moves halved); psn: poisoned
 // (1/8 a turn); frz: frozen (no move till it thaws, 1 in 5 a turn); flinch: it loses its move this
-// round (only if hit first); atk/def/spa/spd: that stat of the other falls a stage (×⅔).
+// round (only if hit first); atk/def/spa/spd: that stat of the other falls a stage (abilities.js changeStages).
 // (The games' other moves' from PokeAPI too, more-moves.js EXTRA_SIDE; these first.)
 export const SIDE_EFFECTS = {
   ...EXTRA_SIDE,
@@ -39,7 +39,8 @@ export const SIDE_EFFECTS = {
   "Sacred Fire": ["brn", 0.5], "Blue Flare": ["brn", 0.2], "Steam Eruption": ["brn", 0.3], "Pyro Ball": ["brn", 0.1],
   "Bolt Strike": ["par", 0.2], "Volt Tackle": ["par", 0.1], "Seed Flare": ["spd", 0.4],
 };
-export const STATUS_TEXT = { ...LANDED_SAY, cnf: "It became confused!", fatigue: "Confused by fatigue!", par: "It's paralyzed!", brn: "It's burned!", psn: "It's poisoned!", frz: "It's frozen solid!", slp: "It fell asleep!", immune: "It doesn't affect it!", missed: "It missed!", atk: "Its Attack fell!", def: "Its Defense fell!", spa: "Its Sp. Atk fell!", spd: "Its Sp. Def fell!", spe: "Its Speed fell!" };
+export const STATUS_TEXT = { ...LANDED_SAY, cnf: "It became confused!", fatigue: "Confused by fatigue!", par: "It's paralyzed!", brn: "It's burned!", psn: "It's poisoned!", frz: "It's frozen solid!", slp: "It fell asleep!", immune: "It doesn't affect it!", missed: "It missed!", atk: "Its Attack fell!", def: "Its Defense fell!", spa: "Its Sp. Atk fell!", spd: "Its Sp. Def fell!", spe: "Its Speed fell!",
+  atkUp: "Its Attack rose!", defUp: "Its Defense rose!", spaUp: "Its Sp. Atk rose!", spdUp: "Its Sp. Def rose!", speUp: "Its Speed rose!" }; // (…Up: a drop Contrary turned round)
 export const SKIP_TEXT = { par: "Fully paralyzed!", frz: "Frozen solid!", slp: "Fast asleep!", flinch: "It flinched!", wake: "It woke up!", thaw: "It thawed out!", recharge: "It must recharge!", cnf: "It hurt itself in its confusion!", snap: "It snapped out of its confusion!" };
 export const TICK_TEXT = { brn: "Hurt by its burn!", psn: "Hurt by poison!" };
 export const DRAIN_TEXT = { drain: "Its energy was drained!" };
@@ -53,7 +54,7 @@ const SETUP_TEXT = new Proxy({}, { get: (_, k) => { if (!String(k).includes("|")
 const CHARGE_TEXT = new Proxy({}, { get: (_, k) => CHARGE[String(k)]?.say ?? "Charging!" });
 export const NOTE_TEXT = { util: new Proxy({}, { get: (_, k) => String(k) }), fail: FAIL_SAY, charge: CHARGE_TEXT, skip: SKIP_TEXT, effect: STATUS_TEXT, tick: TICK_TEXT, drain: DRAIN_TEXT, self: SELF_TEXT, recoil: RECOIL_TEXT, setup: SETUP_TEXT };
 // The games' status colours (paralysis yellow, burn red, poison purple, ice blue, sleep lavender); a stat's fall grey-blue.
-export const STATUS_COLOR = { cnf: "#e070b0", fatigue: "#e070b0", slp: "#a8a8d8", par: "#f8d030", brn: "#f08030", psn: "#c060c0", frz: "#98d8d8", flinch: "#ffffff", atk: "#a0b8f0", def: "#a0b8f0", spa: "#a0b8f0", spd: "#a0b8f0", spe: "#a0b8f0", drain: "#78c850" };
+export const STATUS_COLOR = { cnf: "#e070b0", fatigue: "#e070b0", slp: "#a8a8d8", par: "#f8d030", brn: "#f08030", psn: "#c060c0", frz: "#98d8d8", flinch: "#ffffff", atk: "#a0b8f0", def: "#a0b8f0", spa: "#a0b8f0", spd: "#a0b8f0", spe: "#a0b8f0", atkUp: "#f0a0a0", defUp: "#f0a0a0", spaUp: "#f0a0a0", spdUp: "#f0a0a0", speUp: "#f0a0a0", drain: "#78c850" };
 
 // `A`, `B`: { key (fighter key), alpha?, shadow?, size?, nature?, effort? (effortOf), moves? (chosen), ab? (its ability,
 // abilities.js: working as in a battle with a wild one) }; `boost(move)`: the
@@ -82,11 +83,12 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
   const maxRounds = opts?.rounds ?? SPAR_TURNS;
   const kept = (k) => opts?.stay?.[k] && JSON.parse(JSON.stringify(opts.stay[k]));
   const [ka, kb] = [kept("a"), kept("b")];
-  const st = { a: ka?.st ?? { stage: {} }, b: kb?.st ?? { stage: {} } }; // status, stat stages (multipliers)
+  const st = { a: ka?.st ?? { stage: {} }, b: kb?.st ?? { stage: {} } }; // status (its stages: on `ab`, abilities.js changeStages)
   const statusStart = { a: st.a.status ?? null, b: st.b.status ?? null }; // (one still out: asleep, burned… as it was left)
   const turns = [];
   // Their abilities: each one's side (stages of its own, as abilities.js keeps them).
-  const ab = { a: ka ? { ...ka.ab, hp: hp.a } : newSide(A.ab, hp.a, { item: A.held, nfe: A.nfe }), b: kb ? { ...kb.ab, hp: hp.b } : newSide(B.ab, hp.b, { item: B.held, nfe: B.nfe }) }; // (and what each holds)
+  const dfs = (X) => { const s2 = statsFull(X.key); return [s2[2] ?? 70, s2[4] ?? 70]; }; // (its Defense and Sp. Def: the other's Download)
+  const ab = { a: ka ? { ...ka.ab, hp: hp.a } : newSide(A.ab, hp.a, { item: A.held, nfe: A.nfe, dfs: dfs(A) }), b: kb ? { ...kb.ab, hp: hp.b } : newSide(B.ab, hp.b, { item: B.held, nfe: B.nfe, dfs: dfs(B) }) }; // (and what each holds)
   const met = meet(ab.a, ab.b, ka ? "b" : kb ? "a" : null);
   // Mega Evolved: in with its own ability (Intimidate), then its Mega's (`megaAb`), as the games'.
   for (const [k, o] of [["a", "b"], ["b", "a"]]) {
@@ -100,7 +102,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
   const tag = (side, ks) => ks.map((k) => `${side}:${k}`);
   const shown = new Set([...tag("a", met.a), ...tag("b", met.b)]);
   const once = (keys) => [...new Set(keys)].filter((k) => k && !shown.has(k) && shown.add(k)).map((k) => k.slice(2));
-  const speed = (k) => speedOf(side[k].key, side[k]) * (st[k].status === "par" ? 0.5 : 1) * (st[k].stage.spe ?? 1) * speedMul(ab[k], weather);
+  const speed = (k) => speedOf(side[k].key, side[k]) * (st[k].status === "par" ? 0.5 : 1) * speedMul(ab[k], weather);
   const other = (k) => (k === "a" ? "b" : "a");
   // What a move that can fail goes by (abilities.js moveFails): `k` the one using it, `o` its target;
   // `hurt` whether it's been hurt this round (or, guessing, whether the other will hurt it first).
@@ -119,7 +121,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
     // (A fixed-damage one, Super Fang: its share as it is, of the other's health now: trainer.js fixedDamage.
     // `to`: the target's key; a mirror spar has the same one as A and B.)
     // (Its types and the other's as they are now: Arceus' Plate, Protean's, Burn Up's: abilities.js typesNow.)
-    const dmgOf = (X, Y, to) => (m) => { const d = damage(X.key, Y.key, () => 0.5, { mul: typesNow(ab[by(to)], typesOfKey(X.key)).includes(m.type) ? 1.5 : 1, type: m.type, ...moveHow({ ...m, power: m.power ?? powerOf(m.name) }), targetHp: hp[to], ctx: { na: X.nature, nb: Y.nature, ea: X.effort, eb: Y.effort, ...(ab[to].typeAs || ab[to].lost ? { tt: typesNow(ab[to], typesOfKey(Y.key)) } : {}) } }); return d.fixed ? d.dmg : d.dmg * SPAR_HIT; };
+    const dmgOf = (X, Y, to) => (m) => { const d = damage(X.key, Y.key, () => 0.5, { mul: typesNow(ab[by(to)], typesOfKey(X.key)).includes(m.type) ? 1.5 : 1, type: m.type, ...moveHow({ ...m, power: m.power ?? powerOf(m.name) }), targetHp: hp[to], ctx: { na: X.nature, nb: Y.nature, ea: X.effort, eb: Y.effort, ...((tt) => (tt ? { tt } : {}))(hitTypes(ab[by(to)], ab[to], typesOfKey(Y.key), m.type)) } }); return d.fixed ? d.dmg : d.dmg * SPAR_HIT; };
     // Its moves' power as it can tell now (abilities.js powerNow: Facade burned, Brine on one low; moving
     // first or after by Speed and priority, Avalanche and the like hit first).
     const guess = (to, m) => { const me = by(to), pr = PRIORITY[m.name] ?? 0, later = pr < 0 || (pr === 0 && speed(to) > speed(me));
@@ -148,6 +150,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
     let flinched = false;
     const hurtBy = { a: false, b: false }, hp0 = { ...hp };
     const took = { a: null, b: null }; // (the other's hit on it this round: { dmg, physical }, for a counter) // (hit by the other this round: Avalanche; hurt at all this round: Assurance)
+    const roundSaid = []; // (abilities said with the round's last turn: Steadfast's)
     let ionDeluge = false; // (Plasma Fists landed this turn: the Normal moves after it are Electric, as the games' Ion Deluge)
     for (const by of [first, other(first)]) {
       if (over()) break;
@@ -167,7 +170,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       if (me.status === "frz") { if (rnd() < 0.2) { me.status = null; thaw = true; } else { turns.push({ by, skip: "frz" }); continue; } }
       if (me.status === "par" && rnd() < 0.25) { turns.push({ by, skip: "par" }); continue; }
       const wk = { ...(woke ? { woke } : {}), ...(thaw ? { thaw } : {}) };
-      if (by !== first && flinched) { turns.push({ by, skip: "flinch", ...wk }); continue; }
+      if (by !== first && flinched) { turns.push({ by, skip: "flinch", ...wk }); const fs = []; roundSaid.push(...tag(by, flinchedUp(ab[by], ab[to], fs)), ...tag(to, fs)); continue; } // (Steadfast: Speed +1, said as the round ends)
       // Confused (abilities.js confusedTurn): 1 in 3 it hits itself instead (a typeless 40, physical,
       // its Attack on its own Defense); its last turn, it snaps out and moves.
       const cf = confusedTurn(ab[by], rnd);
@@ -217,9 +220,13 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       // A status move (Spore, Thunder Wave, Confuse Ray): no blow; the other given its status (or
       // missed, or spared: a Grass type and a powder, Insomnia, Own Tempo…), said over it.
       if (moves[by].status && moves[by].inflict) {
-        const m = moves[by], what = m.inflict;
-        if (locks(ab[by]) && !ab[by].locked) ab[by].locked = m.name;
+        const m0 = moves[by], what = m0.inflict;
+        if (locks(ab[by]) && !ab[by].locked) ab[by].locked = m0.name;
+        // (Its accuracy as the abilities make it: Wonder Skin, Victory Star, Sand Veil…: abilities.js accRoll.)
+        const ar = accRoll(ab[by], ab[to], m0, { weather, missRate: m0.missRate }, rnd), m = { ...m0, miss: ar.miss };
         const turn = { by, move: { ...m }, dmg: 0, hp: hp[to], ...pre };
+        const arSaid = once([...tag(by, ar.att), ...tag(to, ar.def)]);
+        if (arSaid.length) turn.abil = arSaid;
         if (!m.miss) {
           if (canStatus({ ...ab[to], status: st[to].status ?? null }, what, ab[to].typeAs ? [ab[to].typeAs] : typesOfKey(def.key), m.name)) {
             if (what === "cnf") ab[to].confused = confuseTurns(rnd); else st[to].status = what;
@@ -233,9 +240,16 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       // A setup move (Swords Dance): no blow, its own stages up (abilities.js stageBy), said over it.
       if (moves[by].status) {
         const out = [];
-        for (const [stat, n] of moves[by].stages) stageBy(ab[by], stat, n, out);
+        const sd = [];
+        for (const [stat, n] of moves[by].stages) { const x = stageBy(ab[by], stat, n, out, { by: "self", foe: ab[to] }); sd.push(...tag(by, x.said), ...tag(to, x.foeSaid)); }
         if (locks(ab[by]) && !ab[by].locked) ab[by].locked = moves[by].name; // (locked in it, as any move)
-        turns.push({ by, move: { ...moves[by] }, dmg: 0, hp: hp[to], setup: out.map(([s2, n]) => `${s2}:${n}`).join(","), ...pre });
+        const turn = { by, move: { ...moves[by] }, dmg: 0, hp: hp[to], setup: out.map(([s2, n]) => `${s2}:${n}`).join(","), ...pre };
+        // Dancer: the other dances it too (abilities.js dancer), its stages said over it (`self`).
+        const dn = hp[to] > 0 ? dancer(ab[to], moves[by], ab[by]) : null;
+        if (dn) { sd.push(...tag(to, dn.said), ...tag(by, dn.foeSaid)); if (dn.out.length) turn.danced = dn.out.map(([s2, n]) => `${s2}:${n}`).join(","); }
+        const sdSaid = once(sd);
+        if (sdSaid.length) turn.abil = sdSaid;
+        turns.push(turn);
         continue;
       }
       // Sucker Punch: it fails unless the other's about to attack (abilities.js suckerFails).
@@ -248,14 +262,13 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       const move0 = { ...moves[by], ...(pw !== moves[by].power ? { power: pw } : {}), ...(COUNTER[moves[by].name] ? { returned: counterShare(moves[by].name, took[by], hpRatio(att.key, def.key)) } : {}) };
       // Their abilities on this hit (abilities.js onHit): its type, a miss or not, ×, or nothing.
       ab[by].hp = hp[by]; ab[to].hp = hp[to];
-      const r = onHit(ab[by], ab[to], move0, { weather, missRate: move0.missRate ?? missOf(move0.name) }, rnd);
+      const r = onHit(ab[by], ab[to], move0, { weather, missRate: move0.missRate ?? missOf(move0.name), dodge: sizeMiss(def.size) ?? 0 }, rnd);
       const move = { ...move0, type: r.type, miss: r.miss, crit: r.crit };
       if (move.name === "Plasma Fists" && !move.miss) ionDeluge = true;
       const d = damage(att.key, def.key, rnd, { mul: r.mul, type: move.type, alphaAttacker: !!att.alpha, alphaTarget: !!def.alpha, shadowAttacker: !!att.shadow, shadowTarget: !!def.shadow,
-        ...moveHow(move), targetHp: hp[to], ctx: { na: att.nature, nb: def.nature, ea: att.effort, eb: def.effort, ...(ab[to].typeAs || ab[to].lost ? { tt: typesNow(ab[to], typesOfKey(def.key)) } : {}) } }); // (Protean: hit as the type it became; Burn Up: less the one it lost)
-      // Stat stages: its attacking stat's, the other's defending stat's; a burn halves its physical moves.
-      const stage = (move.physical ? me.stage.atk ?? 1 : me.stage.spa ?? 1) / (move.physical ? st[to].stage.def ?? 1 : st[to].stage.spd ?? 1);
-      const dmg = move.miss ? 0 : d.fixed ? d.dmg : d.dmg * SPAR_HIT * stage * (me.status === "brn" && move.physical && move.name !== "Facade" ? 0.5 : 1); // (Facade: not halved; fixed damage, Super Fang: as it is)
+        ...moveHow(move), targetHp: hp[to], ctx: { na: att.nature, nb: def.nature, ea: att.effort, eb: def.effort, ...((tt) => (tt ? { tt } : {}))(hitTypes(ab[by], ab[to], typesOfKey(def.key), move.type)) } }); // (Protean: hit as the type it became; Burn Up: less the one it lost; Scrappy, Mind's Eye: a Ghost hit by Normal and Fighting)
+      // (Stat stages: in r.mul, abilities.js onHit.) A burn halves its physical moves.
+      const dmg = move.miss ? 0 : d.fixed ? d.dmg : d.dmg * SPAR_HIT * (me.status === "brn" && move.physical && move.name !== "Facade" ? 0.5 : 1); // (Facade: not halved; fixed damage, Super Fang: as it is)
       const dealt = Math.min(hp[to], dmg);
       const before = hp[to];
       hp[to] = Math.max(0, hp[to] - dmg);
@@ -265,7 +278,7 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       const held = hp[to] <= 0 && sturdyHolds(ab[to], before);
       if (held) { hp[to] = 0.01; said.push(`${to}:${held}`); } // Sturdy, Focus Sash: it hangs on
       if (r.heal) hp[to] = Math.min(1, hp[to] + r.heal); // Water Absorb…: a quarter back
-      const after = afterHit(ab[by], ab[to], move, { ...r, fainted: hp[to] <= 0 }, r.type, rnd);
+      const after = afterHit(ab[by], ab[to], move, { ...r, fainted: hp[to] <= 0, before, after: hp[to] }, r.type, rnd);
       said.push(...tag(by, after.att), ...tag(to, after.def));
       const turn = { by, move: { ...move, eff: d.eff }, dmg, hp: hp[to], ...pre };
       const typed = r.said.att.find((k) => k.startsWith("multitype:"));
@@ -289,7 +302,16 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       if (!move.miss && hp[to] > 0 && d.eff > 0 && what && rnd() < chance) {
         if (what === "flinch") { if (by === first) { flinched = true; } }
         else if (["par", "brn", "psn", "frz"].includes(what)) { if (!st[to].status) { st[to].status = what; turn.effect = what; } }
-        else { st[to].stage[what] = (st[to].stage[what] ?? 1) * (2 / 3); turn.effect = what; }
+        else {
+          // A stat of the other's a stage down, as the games' (abilities.js changeStages: Clear Body,
+          // Contrary, Mirror Armor, Defiant…); one turned round said as a rise; one sent back over its user.
+          const x = changeStages(ab[to], [[what, -1]], { by: "other", foe: ab[by] });
+          const got = x.out.find(([s2]) => s2 === what);
+          if (got) turn.effect = got[1] < 0 ? what : `${what}Up`;
+          if (x.foeOut.length) turn.self = [turn.self, x.foeOut.map(([s2, n]) => `${s2}:${n}`).join(",")].filter(Boolean).join(",");
+          const xs = once([...tag(to, x.said), ...tag(by, x.foeSaid)]);
+          if (xs.length) turn.abil = [...(turn.abil ?? []), ...xs];
+        }
       }
       const landed = !move.miss && r.mul > 0 && d.eff > 0;
       if (landed && LOSES_TYPE[move.name]) ab[by].lost = LOSES_TYPE[move.name]; // (Burn Up: no longer Fire)
@@ -320,7 +342,8 @@ export function sparTurns(A, B, rnd = Math.random, boost = (m) => m, weather0 = 
       const o = other(k), bd = hp[k] > 0 && hp[o] > 0 ? badDreams(ab[k], { status: st[o].status, ab: ab[o].ab }) : 0;
       if (bd) { hp[o] = Math.max(0, hp[o] - bd); ab[o].hp = hp[o]; fed.push(`${k}:bad-dreams`); turns.at(-1) && (turns.at(-1).left = { ...(turns.at(-1).left ?? {}), [o]: hp[o] }); }
     }
-    const boosted = once([...tag("a", endTurn(ab.a)), ...tag("b", endTurn(ab.b)), ...fed]);
+    const ea = [], eb = []; // (the other's Opportunist, copying a Speed Boost or Moody rise)
+    const boosted = once([...tag("a", hp.a > 0 ? endTurn(ab.a, rnd, ab.b, eb) : []), ...tag("b", hp.b > 0 ? endTurn(ab.b, rnd, ab.a, ea) : []), ...tag("a", ea), ...tag("b", eb), ...fed, ...roundSaid]);
     ab.a.out = (ab.a.out ?? 0) + 1; ab.b.out = (ab.b.out ?? 0) + 1; // (its turns out: Fake Out only on its first)
     ab.a.protecting = ab.b.protecting = false; // (Protect: this round only)
     if (wx && --wx.left <= 0) wx = null; // (the battle's weather, a round less; over: the strip's again)
