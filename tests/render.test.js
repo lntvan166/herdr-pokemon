@@ -3043,3 +3043,84 @@ test("a wild fight: Wimp Out runs off; Shadow Tag holds it at the ball; Ball Fet
     assert.ok(Math.abs(sd2.abil.w.hp - 0.01) < 1e-9, JSON.stringify([sd2.abil.w.hp, sd2.fight?.hp, sd2.fight?.left]));
   } finally { Math.random = realRandom; }
 });
+
+// Forms in a wild or trainer fight (abilities.js formIn, formMove, onHit, formEnd): its key and how it's
+// drawn change from the moment it does (fight.looks), its sprite asked for then, its usual one till it's in.
+test("a wild fight: Stance Change as it sets off, Disguise as the blow lands, Imposter from the start, a trainer's Illusion till it's hit", () => {
+  const realRandom = Math.random; let sd = 4242;
+  Math.random = () => ((sd = (Math.imul(sd ^ (sd >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  // As wildWith, the visitor with `more` (a trainer); `asked`: the looks asked for (want).
+  const fightOf = (pick, wildPick, more = {}) => {
+    seed();
+    setPanes({ ...H.store.get(ids.MOD).panes, p1: { jobs: 1, mega: "off", ...pick } });
+    const st = view({ rows: 1, scale: 0.75 });
+    st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+    const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+    const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+    const read = new Set();
+    st.sprites = new Proxy({}, { get: (_, k) => { read.add(String(k)); return meta; }, set: () => true });
+    const asked = [];
+    const want0 = st.want.bind(st);
+    st.want = (p, c, mega = false, now = null) => { if (now && typeof now === "object") asked.push(now); return want0(p, c, mega, now); };
+    st.tick(cx);
+    const now = Date.now();
+    st.visitor = { id: `fm${wildPick.dex}`, pick: { hp: 0.8, ...wildPick }, dir: "l", row: 0, from: 800, to: -40, start: now - 2000, dur: 60000, x: 800, purse: 0, gift: "none", giftAt: now - 9000, ...more };
+    Object.assign(st.mons.t1, { x: 760, moving: false, react: null, restUntil: 0, battleUntil: 0, sparNotes: [] });
+    st.dropAt = { addr: "t1", dizzy: false };
+    st.tick(cx);
+    const at = (t) => { read.clear(); const real = Date.now; Date.now = () => t; try { st.render(cx); } finally { Date.now = real; } return [...read]; };
+    return { st, v: st.visitor, asked, at };
+  };
+  try {
+    // Yours' Aegislash: Blade from its move's setting off (its sprite then, Shield before).
+    const ae = fightOf({ dex: 681, abil: 0, moves: ["Shadow Claw"] }, { dex: 16, abil: 0, moves: ["Tackle"] });
+    assert.equal(ae.v.abil.o.formKey, "681f0001");
+    const step = ae.v.fight.looks.own.steps[0];
+    assert.deepEqual(step.look, { dex: 681, form: "0001" });
+    assert.ok(step.at < ae.v.fight.hitAt, "before its move lands");
+    assert.ok(ae.asked.some((l) => l.form === "0001"), "asked for then");
+    assert.ok(!ae.at(step.at - 50).some((k) => /^681f0001/.test(k)), "Shield before");
+    assert.ok(ae.at(step.at + 50).some((k) => /^681f0001/.test(k)), "Blade from then");
+    // A wild Mimikyu: the blow does nothing, an eighth lost, Busted as it lands.
+    const mi = fightOf({ dex: 6, abil: 0, moves: ["Flamethrower"] }, { dex: 778, abil: 0, moves: ["Splash"] });
+    assert.equal(mi.v.abil.w.formKey, "778f0001");
+    assert.ok(Math.abs(mi.v.abil.w.hp - (0.8 - 1 / 8)) < 1e-9, `${mi.v.abil.w.hp}`);
+    assert.equal(mi.v.fight.looks.wild.steps[0].at, mi.v.fight.hitAt);
+    assert.ok(!mi.at(mi.v.fight.hitAt - 50).some((k) => /^778f0001/.test(k)));
+    assert.ok(mi.at(mi.v.fight.hitAt + 50).some((k) => /^778f0001/.test(k)));
+    // Yours' Ditto (Imposter): a Charizard from the start, its moves.
+    const di = fightOf({ dex: 132, abil: 2, moves: ["Transform"] }, { dex: 6, abil: 0, moves: ["Flamethrower"] });
+    assert.equal(di.v.abil.o.formKey, 6);
+    assert.ok(di.v.abil.o.moves.includes("Flamethrower"));
+    assert.ok(di.at(di.v.fight.at + 10).some((k) => /^6(?!\d)/.test(k)), "drawn as Charizard");
+    // A trainer's Zoroark: its team's last, Pikachu, till yours' hit lands.
+    const zo = fightOf({ dex: 68, abil: 0, moves: ["Karate Chop"] }, { dex: 571, abil: 0, moves: ["Night Daze"], trainer: true },
+      { trainer: { cls: "ace", title: "Ace Trainer", name: "Zed", team: [{ dex: 571 }, { dex: 25 }], idx: 0, at: Date.now() - 30000, effort: 1 }, halt: { kind: "trainer", x: 800, at: Date.now() - 1000, until: Date.now() + 120000, icon: "❗", face: "L" } });
+    const zf = zo.v.fight;
+    assert.equal(zo.v.abil.w.ab, "illusion");
+    assert.deepEqual(zf.looks.wild.from, { dex: 25, form: null });
+    assert.ok(zo.at(zf.at + 10).some((k) => /^25(?!\d)/.test(k)), "a Pikachu to look at");
+    const broke = zf.looks.wild.steps.find((x) => x.look === null);
+    assert.ok(broke && broke.at === zf.hitAt, "itself as yours' blow lands");
+    assert.equal(zo.v.abil.w.illusion, null);
+  } finally { Math.random = realRandom; }
+});
+
+// Zero to Hero: yours' Palafin switched out comes back a Hero (v.formKept, by its spot); Disguise's Busted
+// kept the same way.
+test("a wild fight: Palafin switched out and back in, a Hero (said as it comes in)", () => {
+  const realRandom = Math.random; let sd = 99;
+  Math.random = () => ((sd = (Math.imul(sd ^ (sd >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  try {
+    const v = wildWith({ dex: 964, abil: 0, moves: ["Wave Crash"] }, { dex: 143, abil: 0, hp: 1, moves: ["Rest"] }), st = lastView;
+    assert.equal(v.abil.o.formKey ?? null, null, "Zero, the first time in");
+    const other = Object.keys(st.mons).find((k) => k !== "t1");
+    const again = (addr, t) => { Object.assign(st.mons[addr], { x: 760, moving: false, react: null, restUntil: 0, battleUntil: 0, pauseUntil: 0, sparNotes: [] }); v.fight = null; st.dropAt = { addr, dizzy: false }; const real = Date.now; Date.now = () => t; try { st.tick(cx); } finally { Date.now = real; } };
+    again(other, Date.now() + 20000);
+    assert.equal(v.abil.own, other);
+    again("t1", Date.now() + 40000);
+    assert.equal(v.abil.own, "t1");
+    assert.equal(v.abil.o.formKey, "964f0001");
+    assert.ok(v.abil.shown.includes("o:zero-to-hero"), "said");
+  } finally { Math.random = realRandom; }
+});
