@@ -1149,7 +1149,7 @@ const FIXED_ABILITIES = new Set(["multitype", "comatose", "schooling", "stance-c
 // Effect Spore 3 in 10 asleep, paralysed or poisoned (11, 10, 9 in 100; a Grass type and Overcoat
 // spared, a powder's), Cute Charm 3 in 10 infatuated (the two of opposite genders; Oblivious, Aroma
 // Veil spared), Mummy and Lingering Aroma give it theirs, Wandering Spirit swaps the two, Perish
-// Body both faint in three rounds (`perish`); any hit, Cursed Body 3 in 10 that move disabled for
+// Body both faint in three rounds after this one (`perish`); any hit, Cursed Body 3 in 10 that move disabled for
 // four rounds (`disabled`; Aroma Veil spared), Spicy Spray burns it; a physical one, Toxic Debris
 // leaves its side poison on the ground (`debris`: the caller's hazard). These from the target still
 // up, the status ones (`o.defDown`: it fainted).
@@ -1191,7 +1191,8 @@ export function onContact(att, def, move, o = {}) {
       out.said.def.push("wandering-spirit"); [att.ab, def.ab] = [def.ab, att.ab]; out.swapped = true;
     }
     if (def.ab === "perish-body" && !att.perish) {
-      att.perish = 3; if (!def.perish && !o.defDown) def.perish = 3;
+      // (4: as the games' Perish Song, the count 3 as this round ends, roundEnd: it faints as the fourth ends.)
+      att.perish = 4; if (!def.perish && !o.defDown) def.perish = 4;
       out.perish = true; out.said.def.push("perish-body");
     }
   }

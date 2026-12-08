@@ -82,7 +82,10 @@ test("Mummy, Lingering Aroma, Wandering Spirit: abilities given and swapped by t
 
 test("Perish Body, Cursed Body, Spicy Spray, Toxic Debris; Poison Touch, Toxic Chain, Poison Puppeteer; Shield Dust", () => {
   const a = side(""), d = side("perish-body"), r = onContact(a, d, { name: "Tackle" }, { landed: true, rnd: hi });
-  assert.deepEqual([a.perish, d.perish, r.perish], [3, 3, true]);
+  assert.equal(r.perish, true);
+  // (As the games' Perish Song: its count 3 as the round it was set ends, then 2, then 1; it faints as the fourth ends.)
+  for (const n of [3, 2, 1]) { assert.equal(roundEnd(a).perished, false); assert.equal(a.perish, n); assert.equal(roundEnd(d).perished, false); }
+  assert.equal(roundEnd(a).perished, true); assert.equal(roundEnd(d).perished, true);
   const c = side(""), rc = onContact(c, side("cursed-body"), { name: "Flamethrower" }, { landed: true, rnd: lo });
   assert.deepEqual(c.disabled, { move: "Flamethrower", left: 4 }); assert.equal(rc.disabled, "Flamethrower");
   assert.equal(onContact(side("aroma-veil"), side("cursed-body"), { name: "Flamethrower" }, { landed: true, rnd: lo }).disabled, null);
@@ -200,7 +203,7 @@ test("a spar: Static paralyses the one that touched it; Magic Guard no burn; Poi
 test("a spar: Perish Body counts down, run out it faints; Toxic Debris poisons the next one in (a friend's battle)", () => {
   const pb = firstHit((s) => sparTurns({ key: "143", moves: ["Crunch"], ab: "" }, { key: "864", ab: "perish-body", moves: ["Recover"] }, seeded(s), (m) => m, null, { rounds: 3 }), (r) => r.turns.some((t) => t.more?.some((x) => x.e === "perish")));
   assert.ok(pb, "Perish Body touched"); assert.ok(pb.turns.some((t) => t.abil?.includes("perish-body")));
-  assert.ok(pb.stay.a.ab.perish >= 1 && pb.stay.a.ab.perish <= 2, "counting down");
+  assert.ok(pb.stay.a.ab.perish >= 1 && pb.stay.a.ab.perish <= 3 && pb.hp.a > 0, "counting down, not yet run out in three rounds");
   // Its count run out (a friend's battle: still out): it faints at the round's end.
   const left = sparTurns({ key: "143", moves: ["Tackle"], ab: "" }, { key: "143", moves: ["Tackle"], ab: "" }, seeded(2), (m) => m, null, { rounds: 1, stay: { a: { st: { stage: {} }, ab: { ...newSide(""), perish: 1 } } } });
   assert.equal(left.hp.a, 0); assert.ok(left.turns.at(-1).ends.some((x) => x.k === "a" && x.e === "perished"));
