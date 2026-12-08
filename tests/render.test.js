@@ -2884,3 +2884,48 @@ test("a wild fight: the Legend Plate's Arceus wears its Judgment's type from its
     assert.ok(asked.includes(judgedType(typesOf(101))), `its Judgment's sprite asked for (${asked})`);
   } finally { Math.random = realRandom; }
 });
+
+// Batch 1 of the abilities in a wild fight (abilities.js changeStages, meet): Download and
+// Intrepid Sword (once a battle) as yours comes in, Supersweet Syrup on the wild one, Mirror Armor
+// sending Intimidate back, Dancer dancing Swords Dance too.
+const wildWith = (pick, wildPick) => {
+  seed();
+  setPanes({ ...H.store.get(ids.MOD).panes, p1: { jobs: 1, mega: "off", ...pick } });
+  const st = view({ rows: 1, scale: 0.75 });
+  st.leader = true; st.sized = true; st.width = 1200; st.height = 112;
+  const box = { x: 4, y: 4, w: 24, h: 30 }, cut = (n) => ({ path: `x/${n}.gif`, w: 64, h: 64, box });
+  const meta = { walkR: cut("wr"), walkL: cut("wl"), idleR: cut("ir"), idleL: cut("il"), idleD: cut("id"), sleep: cut("s"), react: {} };
+  st.sprites = new Proxy({}, { get: () => meta, set: () => true });
+  st.tick(cx);
+  const now = Date.now();
+  st.visitor = { id: `w${wildPick.dex}`, pick: { hp: 0.8, ...wildPick }, dir: "l", row: 0, from: 800, to: -40, start: now - 2000, dur: 60000, x: 800, purse: 0, gift: "none", giftAt: now - 9000 };
+  Object.assign(st.mons.t1, { x: 760, moving: false, react: null, restUntil: 0, battleUntil: 0, sparNotes: [] });
+  st.dropAt = { addr: "t1", dizzy: false };
+  st.tick(cx);
+  return st.visitor;
+};
+test("a wild fight: Download, Intrepid Sword once, Supersweet Syrup, Mirror Armor, Dancer", () => {
+  const realRandom = Math.random; let sd = 777;
+  Math.random = () => ((sd = (Math.imul(sd ^ (sd >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
+  try {
+    // Porygon's Download on a Pidgey (Defense 40 over Sp. Def 35): Sp. Atk +1.
+    const dl = wildWith({ dex: 137, abil: 1, moves: ["Tackle"] }, { dex: 16, abil: 0 });
+    assert.equal(dl.abil.o.ab, "download");
+    assert.equal(dl.abil.o.st.spa, 1);
+    // Zacian's Intrepid Sword: Attack +1, kept as used for this battle.
+    const z = wildWith({ dex: 888, abil: 0, moves: ["Tackle"] }, { dex: 16, abil: 0 });
+    assert.equal(z.abil.o.st.atk, 1);
+    assert.ok(z.introUsed?.includes("o:t1"));
+    // Dipplin's Supersweet Syrup: the wild one's evasion −1.
+    const sy = wildWith({ dex: 1011, abil: 0, moves: ["Tackle"] }, { dex: 16, abil: 0 });
+    assert.equal(sy.abil.w.st.eva, -1);
+    // Gyarados' Intimidate on a Corviknight's Mirror Armor: back on Gyarados.
+    const ma = wildWith({ dex: 130, abil: 0, moves: ["Tackle"] }, { dex: 823, abil: 2 });
+    assert.equal(ma.abil.w.ab, "mirror-armor");
+    assert.deepEqual([ma.abil.o.st.atk, ma.abil.w.st.atk], [-1, 0]);
+    // Kingambit's Swords Dance, an Oricorio's Dancer: it dances it too.
+    const dn = wildWith({ dex: 983, abil: 0, moves: ["Swords Dance"] }, { dex: 741, abil: 0 });
+    assert.equal(dn.fight?.ownMove?.name, "Swords Dance");
+    assert.deepEqual([dn.abil.o.st.atk, dn.abil.w.st.atk], [2, 2]);
+  } finally { Math.random = realRandom; }
+});
