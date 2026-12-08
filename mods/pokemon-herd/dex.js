@@ -139,7 +139,9 @@ export const ARCEUS_COATS = {
 // How it looks (sprites only; its name, Pokédex entry and pick stay as they are): Deerling and
 // Sawsbuck in `season`'s coat; Arceus (Multitype) in its Plate's type, or holding the Legend Plate,
 // in `typeNow` (the type its last Judgment made it, in a battle), Normal without.
+// `typeNow` may be a look ({ dex, form }: its form in a battle, abilities.js formIn; Imposter's the other): drawn as that.
 export function dressAs(pick, season, typeNow = null) {
+  if (typeNow && typeof typeNow === "object") { const { form: _f, ...rest } = pick; return typeNow.form ? { ...rest, dex: typeNow.dex, form: typeNow.form } : { ...rest, dex: typeNow.dex }; }
   if (pick.form) return pick;
   if (pick.dex === 493) {
     const f = abilityOf(pick) === "multitype" && ARCEUS_COATS[plateType(pick.held) ?? (pick.held === LEGEND_PLATE ? typeNow : null)];

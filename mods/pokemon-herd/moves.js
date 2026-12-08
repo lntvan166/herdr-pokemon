@@ -360,7 +360,9 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   const judged = how.held === LEGEND_PLATE ? judgedType(how.targetTypes ?? typesOf(target)) : judgmentType(how.held);
   const stabOf = (t) => (own.includes(t) ? STAB : 1);
   // What each would do (its own move as its rule makes it: Judgment's type, Arrows on a flier).
-  const typeOf = (m) => (EXCLUSIVE[m.name]?.judgment ? judged : (m.name === "Weather Ball" && WEATHER_BALL[how.weather]) || m.type);
+  // (Aura Wheel: Dark from a Hangry Morpeko, its fighter key then: abilities.js Hunger Switch.)
+  const aura = (n) => (n === "Aura Wheel" && String(attacker) === "877f0001" ? "dark" : null);
+  const typeOf = (m) => (EXCLUSIVE[m.name]?.judgment ? judged : aura(m.name) || (m.name === "Weather Ball" && WEATHER_BALL[how.weather]) || m.type);
   // `how.targetTypes`: the types it has now, if not its own (Protean's: the AI sees it).
   const effOn = (t) => (how.targetTypes ? effectOnTypes(t, how.targetTypes) : effectOn(t, target));
   const effOf = (m) => { const e = effOn(typeOf(m)); return e === 0 && EXCLUSIVE[m.name]?.flying && typesOf(target).includes("flying") ? 1 : e > 0 && isFixed(m.name) ? 1 : e; }; // (fixed damage: neither super effective nor resisted)
@@ -474,7 +476,7 @@ export function pickMove(attacker, target, rnd = Math.random, how = {}) {
   const physical = ex ? ex.physical : base.physical;
   // Judgment: its Plate's type (none: Normal); Arceus is that type: STAB.
   const ball = !rises && name === "Weather Ball" && WEATHER_BALL[how.weather]; // (Weather Ball in the weather: its type, twice as strong)
-  const type = ex?.judgment ? judged : ball || base.type;
+  const type = ex?.judgment ? judged : aura(name) || ball || base.type;
   let eff = how.targetTypes ? effectOnTypes(type, how.targetTypes) : effectOn(type, target);
   if (ex?.flying && eff === 0 && typesOf(target).includes("flying")) eff = 1; // Thousand Arrows: a Flying type no shield
   if (fixed && eff > 0) eff = 1; // (neither super effective nor resisted)

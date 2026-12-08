@@ -18,6 +18,7 @@ const SELF_STAGES = { ...GEN_SELF, ...SIG_SELF }, RECOIL = { ...GEN_RECOIL, ...S
 import { MEGA_ABILITIES, FORM_ABILITIES } from "./mega-abilities.js";
 import { FIXED_MOVES, WEIGHT, MULTI_POWER } from "./more-moves.js";
 import { validGender } from "./gender.js";
+import { STATS } from "./base-stats.js";
 import { SPECIES_ABILITIES, ABILITY_KEYS, ABILITY_NAMES, ABILITY_TEXTS, MOVE_FLAGS } from "./ability-data.js";
 
 const INDEX = new Map(ABILITY_KEYS.map((k, i) => [k, i]));
@@ -233,6 +234,9 @@ export const WORKS = new Set([
   // Held items and catching (itemOf, steal, afterLanded, meet, speedMul; main.js: a ball's throw, Wimp Out).
   "klutz", "unburden", "sticky-hold", "magician", "pickpocket", "frisk", "forewarn", "anticipation",
   "shadow-tag", "arena-trap", "run-away", "ball-fetch", "wimp-out", "emergency-exit",
+  // Forms and transformations (formIn, formMove, formEnd, onHit, onContact; main.js: Zero to Hero, Illusion).
+  "zen-mode", "stance-change", "schooling", "disguise", "ice-face", "shields-down", "power-construct", "hunger-switch", "gulp-missile",
+  "zero-to-hero", "forecast", "tera-shift", "imposter", "illusion",
 ]);
 export const works = (key) => WORKS.has(key);
 
@@ -247,8 +251,9 @@ const clampStage = (n) => Math.max(-6, Math.min(6, n));
 // `gear.gender`: "m" | "f" (Cute Charm's infatuation: the two opposite).
 // `gear.top`: its highest stat's key (topStat: Protosynthesis, Quark Drive).
 // `hadItem`: it came in holding one (Unburden: once it's used or lost, ×2 Speed).
+// `gear.key`: its fighter key as it comes in (`key0`: its form's changes from it, keyNow).
 export const newSide = (ab, hp = 1, gear = {}) => ({ ab: ab || "", hp, st: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, fire: false, item: gear.item || "", nfe: !!gear.nfe, used: false, locked: null,
-  ...(gear.item ? { hadItem: true } : {}), ...(ab === "multitype" && PLATES[gear.item] ? { typeAs: PLATES[gear.item] } : {}), ...(gear.dfs ? { dfs: gear.dfs } : {}), ...(gear.gender ? { gender: gear.gender } : {}), ...(gear.top ? { top: gear.top } : {}) });
+  ...(gear.item ? { hadItem: true } : {}), ...(ab === "multitype" && PLATES[gear.item] ? { typeAs: PLATES[gear.item] } : {}), ...(gear.dfs ? { dfs: gear.dfs } : {}), ...(gear.gender ? { gender: gear.gender } : {}), ...(gear.top ? { top: gear.top } : {}), ...(gear.key != null ? { key0: gear.key } : {}) });
 
 // What its item does in battle: Klutz, nothing (its item still held: Knock Off, Acrobatics, Frisk
 // see it; Neutralizing Gas on Klutz, its item works), as the games'.
@@ -580,6 +585,9 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   if (def.ab === "wonder-guard" && eff <= 1) { said.def.push("wonder-guard"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
   // Air Balloon: no Ground move touches it till a hit pops it (afterHit).
   if (itemOf(def) === "air-balloon" && !def.used && type === "ground") { said.def.push("air-balloon"); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said }; }
+  // Disguise, Ice Face (a physical one): the hit does nothing; Busted (an eighth of its health lost) or Noice (formShield).
+  const shield = formShield(def, move, !!move.physical, eff);
+  if (shield) { said.def.push(shield); def.revealed = true; return { mul: 0, type, miss: false, crit, heal: 0, said, ...(shield === "disguise" ? { chip: 1 / 8 } : {}), form: true }; }
   // Tera Shell: at full health, any damaging move on it not very effective (½), as the games'.
   if (def.ab === "tera-shell" && def.hp >= 0.999 && eff > 0 && eff !== 0.5) { base *= 0.5 / eff; eff = 0.5; said.def.push("tera-shell"); }
   // The attacker's.
@@ -706,6 +714,8 @@ export function onHit(att, def, move, how = {}, rnd = Math.random) {
   // Unaware: the other's stages count for nothing, its on its hits and on hits on it.
   const a = def.ab === "unaware" ? 0 : physical ? att.st.atk : att.st.spa, d = IGNORE_STAGES.has(move.name) || att.ab === "unaware" ? 0 : physical ? def.st.def : def.st.spd;
   base *= stageMul(crit ? Math.max(0, a) : a) / stageMul(crit ? Math.min(0, d) : d);
+  // Illusion: a damaging hit lands on it, it's itself again.
+  if (def.illusion && mul * base > 0) { def.illusion = null; def.look = null; said.def.push("illusion"); }
   return { mul: mul * base, type, miss: false, crit, heal: 0, said };
 }
 
@@ -1106,6 +1116,7 @@ export function canStatus(side, what, types = [], move = null, c = {}) {
   if (side.ab === "leaf-guard" && c.weather === "sunny") return false;
   if (STATUS_TYPE_IMMUNE[what]?.some((t) => types.includes(t)) && !(what === "psn" && c.by?.ab === "corrosion")) return false;
   if (STATUS_ABIL_IMMUNE[what]?.includes(side.ab) || side.ab === "comatose" || side.ab === "purifying-salt") return false;
+  if (side.ab === "shields-down" && String(keyNow(side)) !== "774c") return false; // (Minior's Meteor Form: above half its health)
   return true;
 }
 // Its turn, if a status takes it: "frz" (still frozen), "par" (fully paralysed), "slp" (fast
@@ -1157,6 +1168,13 @@ export function onContact(att, def, move, o = {}) {
     h.status = what; if (what === "slp") h.sleep = sleepTurns(rnd);
     return true;
   };
+  // Gulp Missile: its catch spat at the one that hit it (gulpAfter), even as it faints.
+  if (def.ab === "gulp-missile" && def.gulp && !move.status) {
+    const g = def.gulp; def.gulp = null; out.said.def.push("gulp-missile");
+    if (att.ab !== "magic-guard") out.gulp = 1 / 4;
+    if (g === "par") { if (give(attSt, att, "par", o.attTypes ?? [])) out.attStatus = "par"; }
+    else { const r = changeStages(att, [["def", -1]], { by: "other", foe: def }); out.gulpStages = r.out; out.said.att.push(...r.said); out.said.def.push(...r.foeSaid); }
+  }
   if (touched && !o.defDown) {
     if (CONTACT_STATUS[def.ab] && rnd() < 0.3 && give(attSt, att, CONTACT_STATUS[def.ab], o.attTypes ?? [])) { out.attStatus = attSt.status; out.said.def.push(def.ab); }
     if (def.ab === "effect-spore" && !attSt.status && !(o.attTypes ?? []).includes("grass") && att.ab !== "overcoat") {
@@ -1384,4 +1402,130 @@ export function sturdyHolds(side, hpBefore) {
   if (side.ab === "sturdy") return "sturdy";
   if (itemOf(side) === "focus-sash" && !side.used) { side.used = true; return "focus-sash"; }
   return "";
+}
+
+// Forms in a battle, as the games' (Gen 9). A side's fighter key now: `formKey` over the one it came
+// in as (`key0`, newSide gear.key: what its stats, types and damage go by while it's in); `look` how
+// it's drawn ({ dex, form }: that form's sprite; none: its own). A form with no sprite here (Minior's
+// Core) keeps its look, its stats all the same. Back to its own after the battle (the caller's sides
+// are the battle's). A Mega never changes form.
+// Zen Mode (Darmanitan; the Galarian one: no Zen form here, it stays), Stance Change (Aegislash: Blade
+// as it uses a damaging move; King's Shield, which the mod hasn't, back), Schooling (Wishiwashi: no
+// levels here, it always schools), Disguise (Mimikyu: Busted), Ice Face (Eiscue: Noice), Hunger
+// Switch (Morpeko: Hangry), Zero to Hero (Palafin: Hero), Power Construct (Zygarde: Complete),
+// Tera Shift (Terapagos: Terastal), Forecast (Castform: the weather's), Shields Down (Minior: Core).
+const FORM_KEYS = {
+  555: { base: 555, zen: "555f0001" }, 681: { base: 681, blade: "681f0001" }, 746: { base: 746, school: "746f0001" }, 778: { base: 778, busted: "778f0001" },
+  875: { base: 875, noice: "875f0001" }, 877: { base: 877, hangry: "877f0001" }, 964: { base: 964, hero: "964f0001" }, 718: { complete: "718f0002" },
+  1024: { terastal: "1024f0001" }, 351: { base: 351, sunny: "351f0001", rain: "351f0002", storm: "351f0002", snow: "351f0003" }, 774: { base: 774, core: "774c" },
+};
+const FORM_AB = { "zen-mode": 555, "stance-change": 681, schooling: 746, disguise: 778, "ice-face": 875, "hunger-switch": 877, "zero-to-hero": 964, "power-construct": 718, "tera-shift": 1024, forecast: 351, "shields-down": 774 };
+// Its fighter key now (`key`: its own, when the side doesn't say).
+export const keyNow = (side, key = side?.key0) => side?.formKey ?? key;
+// How a fighter key is drawn ({ dex, form }); a Mega's as its species; one with no sprite ("774c"), null.
+export const lookOf = (key) => { const m = /^(\d+)(?:f(\d+))?(?:m[XY]?)?$/.exec(String(key)); return m ? { dex: Number(m[1]), form: m[2] ?? null } : null; };
+// Its form's key by name for its kind (ZEN…), if it has its ability and isn't Mega Evolved.
+const formsFor = (side) => {
+  const k = side?.key0, dex = k != null ? parseInt(k, 10) : NaN;
+  if (FORM_AB[side?.ab] !== dex || /m/.test(String(k))) return null;
+  if (dex === 555 && String(k) === "555f0002") return null; // (Galarian Darmanitan: no Zen form here)
+  return FORM_KEYS[dex] ?? null;
+};
+const is = (side, key) => String(keyNow(side)) === String(key);
+// Into the form `key` (its own key: back), said by `ab` into `said`. True if it changed.
+function toForm(side, key, said = null, ab = side.ab) {
+  if (key == null || is(side, key)) return false;
+  side.formKey = String(key) === String(side.key0) ? null : key;
+  const l = lookOf(key);
+  if (side.formKey == null) side.look = null; else if (l) side.look = l; // (no sprite for it: drawn as it was)
+  if (said) said.push(ab);
+  return true;
+}
+// Its max HP's share as its form's HP changes (Power Construct): what it had and the difference.
+const hpBase = (k) => (STATS[k] ?? STATS[String(parseInt(k, 10))] ?? [70])[0];
+const hpMax = (b) => Math.floor(((2 * b + 31) * 50) / 100) + 60;
+// Castform's form in this weather (the battle's as everything reckons it, Cloud Nine's none).
+const forecastKey = (F, weather) => F[weather] ?? F.base;
+// As it comes in (after the field's set: Drizzle's rain for Forecast): Imposter (it becomes the other:
+// its key, look, ability, stages and type; the caller gives it the other's moves, `copied`), Tera
+// Shift (Terastal, its Tera Shell), Schooling, Shields Down, Zero to Hero (`side.hero`: it was
+// switched out before), Forecast, Ice Face back in snow. `o.otherLook`: how the other's drawn, if
+// not as its key (a regional form's pick). → [keys said].
+export function formIn(side, other, weather = null, o = {}) {
+  const said = [];
+  if (side.ab === "imposter" && other && !side.copied && other.key0 != null) {
+    side.formKey = keyNow(other); side.look = other.look ?? o.otherLook ?? lookOf(keyNow(other));
+    side.ab = other.ab === "imposter" || other.ab === "illusion" ? side.ab : other.ab;
+    side.st = { ...other.st }; if (other.typeAs) side.typeAs = other.typeAs; else delete side.typeAs;
+    side.copied = true; said.push("imposter");
+    return said;
+  }
+  const F = formsFor(side);
+  if (F) {
+    const hp = side.hp ?? 1;
+    if (side.ab === "tera-shift") { toForm(side, F.terastal, said); side.ab = "tera-shell"; }
+    if (side.ab === "schooling") toForm(side, hp > 1 / 4 ? F.school : F.base, said);
+    if (side.ab === "shields-down") toForm(side, hp > 1 / 2 ? F.base : F.core, said);
+    if (side.ab === "zero-to-hero" && side.hero) toForm(side, F.hero, said);
+    if (side.ab === "forecast") toForm(side, forecastKey(F, weather), said);
+    if (side.ab === "ice-face" && weather === "snow") toForm(side, F.base, said);
+  }
+  side.lastWx = weather;
+  return said;
+}
+// As it uses a move: Stance Change, Blade for a damaging one. → [keys said].
+export function formMove(side, move) {
+  const F = formsFor(side), said = [];
+  if (F && side.ab === "stance-change" && move && !move.status) toForm(side, F.blade, said);
+  return said;
+}
+// The weather changed in a round (Rain Dance): Forecast at once. → [keys said].
+export function formWeather(side, weather) {
+  const F = formsFor(side), said = [];
+  if (F && side.ab === "forecast" && (side.hp ?? 1) > 0) toForm(side, forecastKey(F, weather), said);
+  return said;
+}
+// As the round ends (still up): Zen Mode (½ or less: Zen; above: back), Schooling (¼), Shields Down
+// (½), Power Construct (½ or less: Complete, its HP's share risen as its max HP rose), Hunger
+// Switch (flips), Forecast, Ice Face back as snow starts. → { said, hp (its health now, if changed) }.
+export function formEnd(side, weather = null) {
+  const out = { said: [] }, F = formsFor(side), hp = side.hp ?? 1;
+  const wx0 = side.lastWx; side.lastWx = weather;
+  if (!F || hp <= 0) return out;
+  if (side.ab === "zen-mode") toForm(side, hp <= 1 / 2 ? F.zen : F.base, out.said);
+  if (side.ab === "schooling") toForm(side, hp > 1 / 4 ? F.school : F.base, out.said);
+  if (side.ab === "shields-down") toForm(side, hp > 1 / 2 ? F.base : F.core, out.said);
+  if (side.ab === "hunger-switch") toForm(side, is(side, F.hangry) ? F.base : F.hangry, out.said);
+  if (side.ab === "forecast") toForm(side, forecastKey(F, weather), out.said);
+  if (side.ab === "ice-face" && weather === "snow" && wx0 !== "snow") toForm(side, F.base, out.said);
+  if (side.ab === "power-construct" && hp <= 1 / 2) {
+    const was = keyNow(side);
+    if (toForm(side, F.complete, out.said)) {
+      const h0 = hpMax(hpBase(was)), h1 = hpMax(hpBase(F.complete));
+      out.hp = side.hp = Math.min(1, (hp * h0 + Math.max(0, h1 - h0)) / h1);
+    }
+  }
+  return out;
+}
+// Disguise, Ice Face on a hit (onHit): it takes nothing; Busted (an eighth of its health lost, Gen 8+)
+// or Noice. → the key said, or "".
+function formShield(def, move, physical, eff) {
+  const F = formsFor(def);
+  if (!F || eff <= 0 || move.status) return "";
+  if (def.ab === "disguise" && is(def, F.base)) { toForm(def, F.busted); return "disguise"; }
+  if (def.ab === "ice-face" && physical && is(def, F.base)) { toForm(def, F.noice); return "ice-face"; }
+  return "";
+}
+// Gulp Missile (Cramorant): after Surf or Dive it holds its catch (above half its health an Arrokuda,
+// else a Pikachu: `side.gulp` "def" | "par"); hit by a damaging move, it spits it at the one that hit
+// it: a quarter of that one's health (Magic Guard: none), and its Defense a stage down or paralysed.
+// No Gulping form drawn (the mod has no sprite): its effect only.
+export const GULP_MOVES = new Set(["Surf", "Dive"]);
+export function gulpAfter(side, move) {
+  if (side?.ab === "gulp-missile" && GULP_MOVES.has(move?.name) && !side.gulp) side.gulp = (side.hp ?? 1) > 1 / 2 ? "def" : "par";
+}
+// Illusion: a trainer's Zorua or Zoroark looks like its team's last (`look`: { dex, form }; the AI
+// sees those types), till a damaging hit lands on it. Set as it comes in (the caller).
+export function illusionIn(side, look) {
+  if (side?.ab === "illusion" && look && !side.copied) { side.illusion = look; side.look = look; }
 }

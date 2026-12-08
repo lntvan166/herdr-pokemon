@@ -133,7 +133,10 @@ const CHART = {
 // A species' types (base-stats.js; its first type alone when unknown).
 // A fighter is a dex number, or a form's key: "<dex>m<X|Y|>" for a Mega, "<dex>f<folder>" for a
 // regional form (base-stats.js FORM_BASE); a form with no data fights as its species.
-const baseOf = (k) => FORM_BASE[k] ?? BASE[parseInt(k, 10)];
+// (Forms only in a battle with no data of their own: Minior's Core, by hand from the games' stats,
+// [its stronger attack, its stronger defence, types] and its six; abilities.js Shields Down.)
+export const BATTLE_FORMS = { "774c": [[100, 60, "rock", "flying"], [60, 100, 60, 100, 60, 120]] };
+const baseOf = (k) => FORM_BASE[k] ?? BATTLE_FORMS[k]?.[0] ?? BASE[parseInt(k, 10)];
 export function fighterKey(dex, { form = null, mega = null } = {}) {
   const k = mega !== null ? `${dex}m${mega}` : form ? `${dex}f${form}` : null;
   return k && FORM_BASE[k] ? k : dex;
@@ -180,7 +183,7 @@ export const LEVEL = 50;
 // All damage × this: the games' numbers (with STAB and coverage moves) end a fight in two hits;
 // the strip's battles keep their pace (a wild one weakened to the red, a spar of a few turns).
 export const DAMAGE_SCALE = 0.65;
-export const statsFull = (k) => STATS[k] ?? STATS[String(parseInt(k, 10))] ?? [70, 70, 70, 70, 70];
+export const statsFull = (k) => STATS[k] ?? BATTLE_FORMS[k]?.[1] ?? STATS[String(parseInt(k, 10))] ?? [70, 70, 70, 70, 70];
 export const isPhysicalKey = (k) => { const s = statsFull(k); return s[1] >= s[3]; };
 // A nature's ×1.1 and ×0.9, as the games' (stat index: 1 Attack, 2 Defense, 3 Sp. Atk, 4 Sp. Def,
 // 5 Speed). The mod's Lazy is the games' Lax.

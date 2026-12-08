@@ -225,6 +225,10 @@ export function duel(a, b, A, B, now, fight, at = null) {
   let t = now;
   // Each one's main status through it (SLP, PAR…: its tag over it), from how it came in: `sts` { at, status } as it changes.
   const cur = { a: fight.statusStart?.a ?? null, b: fight.statusStart?.b ?? null }, sts = { a: [], b: [] };
+  // How each is drawn as its form changes (spar.js turn `looks`: Stance Change as it moves, Disguise as
+  // the blow lands, Zen Mode as the round ends): `looks` { at, look } (main.js m.sparLook).
+  const looks = { a: [], b: [] };
+  const lookAt = (tn, when, at) => { for (const x of tn.looks ?? []) if (x.when === when) looks[x.k].push({ at, look: x.look }); };
   const statusTo = (k, s, when) => { if (cur[k] !== s) { cur[k] = s; sts[k].push({ at: when, status: s }); } };
   const given = (k, e, when) => { if (MAIN_STATUS.includes(e)) statusTo(k, e, when); };
   if (at?.back) {
@@ -237,12 +241,14 @@ export function duel(a, b, A, B, now, fight, at = null) {
     // Leftovers at the round's end (spar.js `left`: each one's health after): its words, its bar.
     // (And what the round's end did before: Shed Skin's cure, Perish Body's count run out: spar.js `ends`.)
     const leftNotes = () => {
+      lookAt(tn, "end", t);
       for (const x of tn.ends ?? []) { seq[x.k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", x.e], ...(x.hp !== undefined ? { hp: x.hp } : {}) }); if (x.e === "cured") statusTo(x.k, null, t); given(x.k, x.e, t); t += NOTE_MS + 100; } // (a Flame Orb's burn: its tag)
       if (!tn.left) return; for (const [kk, h] of Object.entries(tn.left)) seq[kk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["recoil", "Leftovers"], hp: h }); t += NOTE_MS + 100; };
     // It woke up (asleep before): said first, then its turn.
     if (tn.woke) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["skip", "wake"] }); statusTo(k, null, t); t += NOTE_MS + 100; }
     if (tn.thaw) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["skip", "thaw"] }); statusTo(k, null, t); t += NOTE_MS + 100; }
     if (tn.snap) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["skip", "snap"] }); t += NOTE_MS + 100; }
+    lookAt(tn, "move", t);
     // It can't move (paralysed, frozen, flinched, resting, hurt in its confusion: its health then): a shudder and the game's words.
     if (tn.skip) {
       // (A two-turn move's charging turn: it gathers power, the games' words: "It took in sunlight!".)
@@ -289,6 +295,7 @@ export function duel(a, b, A, B, now, fight, at = null) {
     seq[k].push({ at: t, until: t + d, anim });
     const launch = t + Math.round(d * 0.4), land = launch + DUEL_FLY;
     shots[k].push({ at: launch, until: land, from: pos[k], to: pos[dk], move: tn.move });
+    lookAt(tn, "hit", land);
     const hurt = tn.move.miss ? null : reactionAnim("startle", D.has);
     const hd = len(D, hurt, 500);
     seq[dk].push({ at: land, until: land + hd, anim: hurt, blow: "special", eff: tn.move.eff ?? 1, move: tn.move, dmg: tn.dmg, hp: tn.hp });
@@ -300,7 +307,7 @@ export function duel(a, b, A, B, now, fight, at = null) {
     if (tn.effect) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.effect] }); given(dk, tn.effect, t); t += NOTE_MS + 100; }
     if (tn.effect2) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.effect2] }); given(dk, tn.effect2, t); t += NOTE_MS + 100; }
     // What touching it or hitting it did besides (spar.js `more`: Static on the one that hit, Poison Touch on the one hit…).
-    for (const x of tn.more ?? []) { seq[x.k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", x.e] }); given(x.k, x.e, t); t += NOTE_MS + 100; }
+    for (const x of tn.more ?? []) { seq[x.k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", x.e], ...(x.hp !== undefined ? { hp: x.hp } : {}) }); given(x.k, x.e, t); t += NOTE_MS + 100; }
     if (tn.knock) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", "knock"] }); t += NOTE_MS + 100; }
     if (tn.cure) { seq[dk].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", tn.cure] }); statusTo(dk, null, t); t += NOTE_MS + 100; }
     if (tn.fatigue) { seq[k].push({ at: t, until: t + NOTE_MS, anim: null, note: ["effect", "fatigue"] }); t += NOTE_MS + 100; }
@@ -313,8 +320,8 @@ export function duel(a, b, A, B, now, fight, at = null) {
   const end = t + 1700;
   a.dir = pos.b > pos.a ? "r" : "l";
   b.dir = pos.a > pos.b ? "r" : "l";
-  a.react = { seq: seq.a, until: end, face: a.dir, shots: shots.a, sts: sts.a };
-  b.react = { seq: seq.b, until: end, face: b.dir, shots: shots.b, sts: sts.b };
+  a.react = { seq: seq.a, until: end, face: a.dir, shots: shots.a, sts: sts.a, ...(looks.a.length ? { looks: looks.a } : {}) };
+  b.react = { seq: seq.b, until: end, face: b.dir, shots: shots.b, sts: sts.b, ...(looks.b.length ? { looks: looks.b } : {}) };
   a.lastSpar = b.lastSpar = now;
   return end;
 }
