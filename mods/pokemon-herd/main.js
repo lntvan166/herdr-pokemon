@@ -192,9 +192,9 @@ const spriteKey = (pick, mega = false) => `${pick.dex}${pick.form ? `f${pick.for
 // The same for the Pokédex (read and checked: 6 times in a preview) and the favourites: `kept`,
 // by key, dropped when this mod saves that key (`forgetKept`).
 const kept = new Map();
-let onceDepth = 0;
+let reading = false; // a render or tick under way (readOnce)
 function keptRead(key, load) {
-  if (!onceDepth) return load();
+  if (!reading) return load();
   if (!kept.has(key)) kept.set(key, load());
   return kept.get(key);
 }
@@ -220,9 +220,14 @@ function picksSaved() {
   forgetKept(MOD);
 }
 const savedPicks = () => keptRead(MOD, picksNow);
+// Each render and tick starts afresh (they are never nested). Herdr stops one that runs too long
+// with an error no `finally` sees ("interrupted"): a depth counted up and down stayed up after it,
+// and that copy kept its first read for good: the strip never saw a Pokémon brought out from a
+// menu, and its next save (a job done) wrote the old ones back, the Box with them.
 function readOnce(f) {
-  if (onceDepth++ === 0) kept.clear();
-  try { return f(); } finally { if (--onceDepth === 0) kept.clear(); }
+  reading = true;
+  kept.clear();
+  try { return f(); } finally { reading = false; kept.clear(); }
 }
 
 function savePicks(update) {
